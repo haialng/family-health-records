@@ -1,0 +1,39 @@
+# Local data and private configuration
+/data/
+/backups/
+/uploads/
+*.sqlite*
+*.db
+*.fhb
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*secrets*.json
+# Environments, generated files and local execution records
+.venv/
+venv/
+.build/
+build/
+dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.DS_Store
+.agent-work/
+.codex-runs/
+*.log
+
+# Private task evidence and unprocessed captures
+执行记录/
+任务书/
+browser-raw/
+raw-screenshots/
+browser-profiles/
+browser-session-*.json

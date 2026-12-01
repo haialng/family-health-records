@@ -1,0 +1,148 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon %}
+{% block title %}{{ person.name }}的就诊汇总 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='assessment.css', v=ui_version) }}">
+<script defer src="{{ url_for('static', filename='care-summary.js', v=ui_version) }}"></script>
+{% endblock %}
+{% block content %}
+<div class="assessment-page care-summary">
+  <a class="text-link back screen-only" href="{{ url_for('assessment', member_id=person.id) }}">‹ 返回健康评估</a>
+  <header class="page-head assessment-head">
+    <div>
+      <h1>就诊汇总</h1>
+      <p>{{ person.name }} · 整理日期 {{ today }}</p>
+    </div>
+    {% if not filter_error %}
+    <div class="care-output-actions screen-only">
+      <form method="get" action="{{ url_for('care_summary', member_id=person.id) }}">
+        {% for field, value in filters.items() if value %}
+        <input type="hidden" name="{{ field }}" value="{{ value }}">
+        {% endfor %}
+        <button class="button primary" type="submit" name="export" value="excel" data-care-output>{{ icon('download') }}导出 Excel</button>
+      </form>
+      <button class="button secondary" type="button" data-print data-care-output hidden>{{ icon('print') }}打印或保存 PDF</button>
+    </div>
+    {% endif %}
+  </header>
+
+  <form class="panel care-filters screen-only" method="get" action="{{ url_for('care_summary', member_id=person.id) }}" data-care-filters aria-label="筛选就诊汇总">
+    <label>开始日期<input type="date" name="start" value="{{ filters.start }}"></label>
+    <label>结束日期<input type="date" name="end" value="{{ filters.end }}"></label>
+    <div class="care-filter-field">
+      <label for="care-filter-hospital">医院</label>
+      <select id="care-filter-hospital" name="hospital">
+        <option value="">全部医院</option>
+        {% if filters.hospital and filters.hospital not in hospitals %}<option value="{{ filters.hospital }}" selected>{{ filters.hospital }}</option>{% endif %}
+        {% for hospital in hospitals %}
+        <option value="{{ hospital }}"{% if hospital == filters.hospital %} selected{% endif %}>{{ hospital }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <label>诊断<input type="search" name="diagnosis" value="{{ filters.diagnosis }}" maxlength="150" placeholder="输入诊断关键词"></label>
+    <div class="care-filter-actions">
+      <button class="button secondary" type="submit">筛选</button>
+      {% if filtered %}<a class="text-link" href="{{ url_for('care_summary', member_id=person.id) }}">清除筛选</a>{% endif %}
+    </div>
+    <small class="care-filter-pending" data-pending-filters role="status" hidden>请先应用筛选，再打印或导出。</small>
+  </form>
+  {% if filter_error %}
+  <p class="alert error" role="alert">{{ filter_error }}</p>
+  {% else %}
+  <section class="panel care-overview" aria-labelledby="care-overview">
+    <h2 id="care-overview">就诊概况</h2>
+    {% if filtered %}
+    <p class="care-filter-scope">
+      {% if filters.start and filters.end %}
+      <span>日期 <time datetime="{{ filters.start }}">{{ filters.start }}</time> 至 <time datetime="{{ filters.end }}">{{ filters.end }}</time></span>
+      {% elif filters.start %}
+      <span>自 <time datetime="{{ filters.start }}">{{ filters.start }}</time> 起</span>
+      {% elif filters.end %}
+      <span>截至 <time datetime="{{ filters.end }}">{{ filters.end }}</time></span>
+      {% endif %}
+      {% if filters.hospital %}<span>医院 {{ filters.hospital }}</span>{% endif %}
+      {% if filters.diagnosis %}<span>诊断关键词 {{ filters.diagnosis }}</span>{% endif %}
+    </p>
+    {% endif %}
+    {% if timeline %}
+    <p>
+      已整理 {{ timeline|length }} 份归档资料。
+      {% if not start_date %}就诊日期待补充。
+      {% elif start_date != filters.start or end_date != filters.end %}
+        已知就诊日期{% if start_date == end_date %}为 <time datetime="{{ start_date }}">{{ start_date }}</time>。{% else %}从 <time datetime="{{ start_date }}">{{ start_date }}</time> 到 <time datetime="{{ end_date }}">{{ end_date }}</time>。{% endif %}
+      {% endif %}
+      {% if pending %}另有 {{ pending }} 份待核对资料。{% endif %}
+      {% if needs_details %}其中 {{ needs_details }} 份归档资料待补充检查、诊断或处理记录。{% endif %}
+    </p>
+    {% if latest_diagnosis or latest_treatment %}
+    <dl class="clinical-fields">
+      {% if latest_diagnosis %}
+      <div>
+        <dt>最近诊断</dt>
+        <dd>{{ latest_diagnosis.diagnosis }} <a class="text-link summary-reference" href="{{ url_for('detail', doc_id=latest_diagnosis.id) }}">{{ latest_diagnosis.doc_date or '日期待补充' }} 原资料</a></dd>
+      </div>
+      {% endif %}
+      {% if latest_treatment %}
+      <div>
+        <dt>最近处理</dt>
+        <dd>{{ latest_treatment.treatment }} <a class="text-link summary-reference" href="{{ url_for('detail', doc_id=latest_treatment.id) }}">{{ latest_treatment.doc_date or '日期待补充' }} 原资料</a></dd>
+      </div>
+      {% endif %}
+    </dl>
+    {% endif %}
+    {% elif filtered %}
+    <p>没有符合筛选条件的归档资料。</p>
+    {% else %}
+    <p>暂无可汇总的归档资料。{% if pending %}有 {{ pending }} 份资料待核对。{% endif %}</p>
+    <div class="assessment-actions screen-only">
+      {% if pending %}
+      <a class="button secondary" href="{{ url_for('archive', member=person.id, state='pending') }}">核对资料</a>
+      {% else %}
+      <a class="button secondary" href="{{ url_for('upload', member=person.id) }}">上传就诊资料</a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </section>
+
+  {% if timeline %}
+  <section class="care-chronology" aria-labelledby="care-chronology">
+    <div class="care-table-head">
+      <h2 id="care-chronology">检查与治疗经过</h2>
+      <p class="care-table-hint screen-only">点击一行查看原资料。<span class="care-scroll-hint">左右滑动可查看其余列。</span></p>
+    </div>
+    <div class="care-table-wrap" role="region" aria-labelledby="care-chronology" tabindex="0">
+    <table class="care-table" aria-labelledby="care-chronology" data-care-table>
+      <colgroup>
+        <col class="care-col-date"><col class="care-col-origin"><col class="care-col-diagnosis">
+        <col class="care-col-result"><col class="care-col-treatment">
+      </colgroup>
+      <thead>
+        <tr>
+          {% for label in care_columns %}
+          <th scope="col">{{ label }}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for doc in timeline %}
+        <tr>
+          <td class="care-record-date">{% if doc.doc_date %}<time datetime="{{ doc.doc_date }}">{{ doc.doc_date }}</time>{% else %}日期待补充{% endif %}</td>
+          <td>
+            <span>{{ doc.hospital or '医院待补充' }}</span>
+            <span class="care-record-text muted">{{ doc.department or '科室待补充' }}</span>
+            <a class="care-record-link" href="{{ url_for('detail', doc_id=doc.id) }}" data-care-source>{{ doc.title or types[doc.kind] }}</a>
+            {% if not (doc.doc_date and doc.hospital and doc.department and doc.diagnosis and doc.abnormal_findings and doc.treatment) %}<a class="text-link care-record-edit screen-only" href="{{ url_for('detail', doc_id=doc.id, edit=1) }}">补充记录</a>{% endif %}
+          </td>
+          {% for value in [doc.diagnosis, doc.abnormal_findings, doc.treatment] %}
+          <td><span class="care-record-text{% if not value %} muted{% endif %}">{{ value or '未记录' }}</span></td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

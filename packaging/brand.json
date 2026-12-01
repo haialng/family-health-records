@@ -1,0 +1,13 @@
+{
+  "app_name": "家庭健康档案",
+  "bundle_id": "io.github.haialng.familyhealthrecords",
+  "repository_url": "https://github.com/haialng/family-health-records",
+  "release_url": "https://github.com/haialng/family-health-records/releases",
+  "version": "0.4.0",
+  "data_directory": "FamilyHealthRecords",
+  "update_url": "https://api.github.com/repos/haialng/family-health-records/releases/latest",
+  "release_zip_url": "https://github.com/haialng/family-health-records/releases/latest/download/family-health-records-macos.zip",
+  "release_sha256_url": "https://github.com/haialng/family-health-records/releases/latest/download/family-health-records-macos.zip.sha256",
+  "tutorial_base_url": "",
+  "release_zip_name": "family-health-records-macos.zip"
+}

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "source": "请替换为browser-raw里的实际文件名.png",
+      "output": "cloudflare-account-ready.png",
+      "crop": [0, 0, 1200, 800],
+      "masks": [[0, 0, 300, 120]],
+      "reviewed": false,
+      "reviewed_fields": ["邮箱", "账户ID", "域名", "令牌", "IP", "头像"],
+      "说明": "本示例不能直接使用。原图像素坐标[x,y,宽,高]；先逐图查看，再填写所有需遮挡区域，最后将reviewed改为true。"
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+<section class="panel setup-panel" id="lan-access"><h2>手机在家里访问</h2><p class="actions"><a class="button secondary" href="{{ tutorial_url('phone.lan') }}" target="_blank" rel="noopener">查看教程</a><a class="button secondary" href="{{ tutorial_url('phone.firewall') }}" target="_blank" rel="noopener">防火墙允许 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('phone.home-screen') }}" target="_blank" rel="noopener">添加到主屏幕 · 查看教程</a></p>
+<p>只在同一个 Wi-Fi 下有效。手机先输入一次性配对码，再用家人账号登录。在外面用手机，可在下方选择 Cloudflare 或 Tailscale，也可用云盘收件箱。</p>
+{% if not lan_local %}<p>请在这台 Mac 的 <code>http://127.0.0.1</code> 页面管理开关、配对码和设备。</p>{% else %}
+<form method="post" action="{{ url_for('lan_settings') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="toggle"><label class="checkbox"><input type="checkbox" name="lan_enabled" value="1"{% if lan_enabled %} checked{% endif %}>允许家里的手机访问</label><button class="button secondary">保存手机访问开关</button></form>
+{% if lan_error %}<p class="alert error">{{ lan_error }}</p>{% endif %}
+{% if lan_enabled %}
+<p>只向本机的家庭局域网地址开放。HTTP 连接未加密，请只在自己信任的家庭网络使用。网页取景不可用，上传页会使用手机系统相机或相册。</p>
+{% for address in lan_addresses %}<div><p><a href="{{ address }}">{{ address }}</a></p><img src="{{ url_for('lan_qr', index=loop.index0) }}" width="220" height="220" alt="手机扫描此二维码打开配对页"></div>{% else %}<p>当前没有可用的监听地址。重新连接 Wi-Fi 后关闭再开启此开关。</p>{% endfor %}
+<form method="post" action="{{ url_for('lan_settings') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="invite"><label>设备名称<input name="label" required maxlength="40" placeholder="例如 家人甲的手机"></label><button class="button secondary">生成一次性配对码</button></form>
+{% if lan_invite %}<p class="alert notice">配对码：<strong>{{ lan_invite }}</strong>。30 分钟内有效，只能使用一次。</p>{% endif %}
+{% endif %}
+{% for device in lan_devices %}<form method="post" action="{{ url_for('lan_settings') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="device_id" value="{{ device.id }}"><p>{{ device.label }} · {{ '已配对' if device.paired else '待配对' }} <button class="button secondary">撤销设备</button></p></form>{% endfor %}
+{% endif %}
+</section>

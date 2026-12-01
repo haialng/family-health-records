@@ -1,0 +1,17 @@
+{
+  "version": "2026.11.2",
+  "release_url": "https://github.com/cloudflare/cloudflared/releases/tag/2026.11.2",
+  "checksum_source": "https://api.github.com/repos/cloudflare/cloudflared/releases/tags/2026.11.2",
+  "checksum_field": "assets[].digest",
+  "license": "Apache-2.0",
+  "license_url": "https://raw.githubusercontent.com/cloudflare/cloudflared/2026.11.2/LICENSE",
+  "license_sha256": "58d1e17ffe5109a7ae296caafcadfdbe6a7d176f0bc4ab01e12a689b0499d8bd",
+  "arm64": {
+    "asset": "cloudflared-darwin-arm64.tgz",
+    "sha256": "f6d58eeec91ad1ec5fd1f7e4a587303772929b2625be5d24068033851c36ff55"
+  },
+  "x86_64": {
+    "asset": "cloudflared-darwin-amd64.tgz",
+    "sha256": "6153d9ec629174882a3adbff2f7dc5a24b4f3bdd7ccc38eaa84fba26eb890311"
+  }
+}

@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}云盘设置教程 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<section class="panel setup-panel">
+<h1>{{ 'iCloud 云盘' if provider == 'icloud' else 'OneDrive' }}设置教程</h1>
+{% if provider == 'icloud' %}
+<ol><li>在这台 Mac 打开「系统设置」，进入自己的 Apple 账户。</li><li>打开 iCloud，开启 iCloud 云盘。不同 macOS 的入口文字可能不同，以系统显示为准。</li><li>在 Finder 确认「iCloud 云盘」已经出现，并等待首次同步。</li><li>返回本应用的设置，重新选择 iCloud 云盘并保存。</li></ol>
+{% else %}
+<ol><li>安装并打开 OneDrive 的 Mac 客户端，登录希望使用的账号。</li><li>完成客户端引导，在 Finder 确认 OneDrive 文件夹已经出现。</li><li>返回本应用的设置，重新选择 OneDrive。</li><li>检测到多个账号时，选择对应的账号位置，再保存。</li></ol>
+{% endif %}
+<p>云盘客户端和系统设置的截图待补。这里的步骤不会替你登录或更改系统账号。</p>
+<p>保存后应用建立「备份」「收件箱」「复诊汇总」。手机在外面时，把照片或 PDF 存到「收件箱/家人称呼/」，Mac 开机且应用运行后会自动检查。原件仍须人工核对归档；根目录资料须明确分配家人。</p>
+<p><strong>数据库始终保存在本机，不能把整个数据目录移动到云盘。</strong>收件箱原件和主动开启的复诊 PDF 是明文；加密备份为 .fhb 文件。</p>
+<p><a class="button secondary" href="{{ tutorial_url('cloud.overview') }}" target="_blank" rel="noopener">查看教程</a></p><p>完整教程随源码放在 <code>docs/tutorials/04-cloud-inbox.md</code>，包含 iPhone「存储到文件」、OneDrive 上传和失败处理步骤。</p>
+<p><a href="{{ url_for('settings') }}">返回设置</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,2 @@
+#recovery-key { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; border: 1px solid #a9bdb5; font-size: 1.15rem; user-select: all; }
+@media print { body * { visibility: hidden; } .recovery-sheet, .recovery-sheet h1, .recovery-sheet p, #recovery-key { visibility: visible; } .recovery-sheet { position: absolute; inset: 0; box-shadow: none; } .recovery-sheet form, .recovery-sheet button, #key-copy-status { display: none; } }

@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}整理上传资料 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<script defer src="{{ url_for('static', filename='upload-progress.js', v=ui_version) }}"></script>{% endblock %}
+{% block content %}
+<section class="panel form-panel" data-upload-task="{{ url_for('upload_progress', job_id=task.id) }}">
+  <h1>正在整理资料</h1>
+  <p class="task-description">照片已保存，可以离开此页。完成后会在相册里显示待核对资料。</p>
+  <p class="task-state" role="status" aria-live="polite" data-task-state>{{ task.error if task.state == 'failed' else '已加入处理队列' if task.state == 'queued' else '正在生成扫描预览与识别文字' }}</p>
+  <form method="post" data-task-retry{% if task.state != 'failed' %} hidden{% endif %}>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="button primary">重试整理</button>
+  </form>
+  <a class="text-link" href="{{ url_for('archive', member=navigation_person.id if navigation_person else '') }}">返回相册</a>
+</section>
+{% endblock %}

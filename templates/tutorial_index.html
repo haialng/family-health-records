@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}离线教程 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>离线教程</h1><p>这是随应用附带的教程，可能比网站上的旧</p></div></header>
+<section class="panel"><ul>{% for page in pages %}<li><a href="{{ url_for('tutorial_page', slug=page.slug) }}">{{ page.title }}</a></li>{% endfor %}</ul></section>
+{% endblock %}

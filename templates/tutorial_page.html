@@ -1,0 +1,7 @@
+{% extends 'base.html' %}
+{% block title %}离线教程 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<div class="alert notice" role="note">这是随应用附带的教程，可能比网站上的旧</div>
+<p><a class="button secondary" href="{{ url_for('tutorial_index') }}">全部离线教程</a></p>
+<article class="panel tutorial-content">{{ tutorial_content }}</article>
+{% endblock %}

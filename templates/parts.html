@@ -1,0 +1,76 @@
+{% macro icon(name) -%}
+<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if name == 'heart' %}<path d="M20.8 5.7a4.8 4.8 0 0 0-6.8 0L12 7.6l-2-1.9a4.8 4.8 0 0 0-6.8 6.8l8.8 8.8 8.8-8.8a4.8 4.8 0 0 0 0-6.8Z"/><path d="M5.7 12.2h3l1.4-2.2 2.2 4.5 1.4-2.3h4.6"/>
+{% elif name == 'pulse' %}<path d="M3 12h4l3-6 4 12 3-6h4"/>
+{% elif name == 'table' %}<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 9.5h17M9.2 9.5v10"/>
+{% elif name == 'search' %}<circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/>
+{% elif name == 'home' %}<path d="m3 10 9-7.3 9 7.3v9.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 20.5v-6h6v6"/>
+{% elif name == 'camera' %}<path d="M4 6.8h3l1.6-2.3h6.8L17 6.8h3a1.6 1.6 0 0 1 1.6 1.6v10a1.6 1.6 0 0 1-1.6 1.6H4a1.6 1.6 0 0 1-1.6-1.6v-10A1.6 1.6 0 0 1 4 6.8Z"/><circle cx="12" cy="13" r="3.5"/>
+{% elif name == 'folder' %}<path d="M3 6a1.5 1.5 0 0 1 1.5-1.5h5l2.2 2.3H20a1.5 1.5 0 0 1 1.5 1.5v10.2A1.5 1.5 0 0 1 20 20H4.5A1.5 1.5 0 0 1 3 18.5z"/><path d="M3 10h18.5"/>
+{% elif name == 'chart' %}<path d="M4 4v16h16M8 15v-3m4 3V8m4 7V5"/>
+{% elif name == 'users' %}<circle cx="9" cy="7" r="3"/><path d="M2.5 19v-1.2a4 4 0 0 1 4-4h5a4 4 0 0 1 4 4V19H2.5Zm13-15a3 3 0 0 1 0 6m2 3.9a4 4 0 0 1 4 4V19h-3"/>
+{% elif name == 'logout' %}<path d="M10 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h5m4-4 4-4-4-4m-5 4h9"/>
+{% elif name == 'arrow' %}<path d="M4 12h15m-6-6 6 6-6 6"/>
+{% elif name == 'right' %}<path d="m9 6 6 6-6 6"/>
+{% elif name == 'clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{% elif name == 'shield' %}<path d="m12 2.5 7 3v5.2c0 4.8-2.9 8-7 10.8-4.1-2.8-7-6-7-10.8V5.5l7-3Z"/><path d="m9 12 2 2 4-4"/>
+{% elif name == 'file' %}<path d="M13 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10z"/><path d="M13 3v7h7m-12 4h8m-8 3h5"/>
+{% elif name == 'receipt' %}<path d="M5 3l2 1.6L9.5 3 12 4.6 14.5 3 17 4.6 19 3v18l-2-1.6-2.5 1.6-2.5-1.6L9.5 21 7 19.4 5 21zM9 9h6m-6 4h6m-6 4h3"/>
+{% elif name == 'image' %}<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m21 15-5-5-9 11"/>
+{% elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{% elif name == 'check' %}<path d="m5 12 4 4L19 6"/>
+{% elif name == 'print' %}<path d="M6 8V3h12v5M6 17H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-2M7 12h.01"/><path d="M6 15h12v6H6z"/>
+{% elif name == 'download' %}<path d="M12 3v12m-4-4 4 4 4-4m-12 5v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>
+{% endif %}
+</svg>
+{%- endmacro %}
+
+{% macro document_list(rows, types, empty='暂时没有资料。') %}
+{% if rows %}
+<ul class="document-list">
+{% for doc in rows %}
+  <li><a class="doc-row" href="{{ url_for('detail', doc_id=doc.id) }}">
+    <span class="doc-icon kind-{{ doc.kind }}">{{ icon('receipt' if doc.kind == 'receipt' else 'file') }}</span>
+    <span class="doc-name">
+      <strong>{{ doc.title or (doc.hospital ~ ' · ' if doc.hospital else '') ~ types[doc.kind] }}</strong>
+      <small>{{ doc.member }}{% if doc.doc_date %} · {{ doc.doc_date }}{% endif %}</small>
+    </span>
+    <span class="status {{ 'done' if doc.confirmed_at else 'waiting' }}">{{ '已归档' if doc.confirmed_at else '待确认' }}</span>
+    <span class="chevron">{{ icon('right') }}</span>
+  </a></li>
+{% endfor %}
+</ul>
+{% else %}
+<div class="empty">{{ icon('folder') }}<p>{{ empty }}</p></div>
+{% endif %}
+{% endmacro %}
+
+{% macro amount_cards(amounts, count=none) %}
+<div class="amount-grid">
+{% for key, label in [('personal','个人支付'), ('gross','医疗费用总额'), ('insurance','医保支付')] %}
+<div class="amount-card{% if key == 'personal' %} amount-primary{% endif %}">
+  <span class="muted">{{ label }}</span>
+  {% if amounts[key].amount is not none %}
+  <strong><span>¥</span> {{ amounts[key].amount | money }}</strong>
+  {% else %}
+  <strong class="amount-unfilled">{{ '未填写' if amounts[key].missing else '暂无记录' }}</strong>
+  {% endif %}
+  {% if amounts[key].missing %}<small>{{ amounts[key].missing }} 笔未填写此项</small>{% elif count %}<small>{{ count }} 笔已计入单据</small>{% endif %}
+</div>
+{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro member_choices(people, selected_id, legend) %}
+<fieldset class="member-picker">
+  <legend>{{ legend }}</legend>
+  <div class="member-options">
+    {% for person in people %}
+    <label class="member-option">
+      <input type="radio" name="member" value="{{ person.id }}" data-name="{{ person.name }}" {% if person.id == selected_id %}checked{% endif %} required>
+      <span class="member-tile"><span class="avatar" aria-hidden="true">{{ person.name[0] }}</span><span>{{ person.name }}{% if g.user.member_id == person.id %}<small>本人</small>{% endif %}</span></span>
+    </label>
+    {% endfor %}
+  </div>
+</fieldset>
+{% endmacro %}

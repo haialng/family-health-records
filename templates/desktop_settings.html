@@ -1,0 +1,6 @@
+<section class="panel setup-panel" id="desktop-settings"><h2>应用与更新</h2><p class="actions"><a class="button secondary" href="{{ tutorial_url('desktop.startup') }}" target="_blank" rel="noopener">开机启动 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('desktop.update') }}" target="_blank" rel="noopener">升级 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('desktop.uninstall') }}" target="_blank" rel="noopener">卸载 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('desktop.gatekeeper') }}" target="_blank" rel="noopener">首次打开被拦截 · 查看教程</a></p>
+<p>当前版本 {{ desktop_brand.version }}。只在点击「检查更新」时联网。</p>
+<p>查询地址：{{ desktop_brand.update_url or '尚未配置' }}。此请求只查询版本，不发送病历。</p>
+<form method="post" action="{{ url_for('desktop_login') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><label class="checkbox"><input type="checkbox" name="enabled" value="1"{% if desktop_login_enabled %} checked{% endif %}>开机自动启动（登录这台 Mac 后）</label><button class="button secondary">保存启动设置</button></form>
+<form method="post" action="{{ url_for('desktop_update') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button secondary">检查更新</button></form>
+<p>升级前请先保存恢复密钥。安装器会自动创建加密备份；迁移失败会恢复数据并退回旧应用。删除应用会保留档案，完整卸载请看仓库教程。</p></section>

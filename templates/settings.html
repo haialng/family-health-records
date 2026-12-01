@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}设置 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>设置</h1><p>管理 AI 整理、本机加密备份、云同步与远程配置。</p></div></header>
+<p class="actions"><a class="button secondary" href="{{ url_for('settings_center') }}">返回设置中心</a><a class="button secondary" href="{{ tutorial_url('settings.center') }}" target="_blank" rel="noopener">查看教程</a></p>
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+<section class="panel setup-panel"><h2 id="ai-settings">AI 整理</h2><a class="button secondary" href="{{ tutorial_url('ai.overview') }}" target="_blank" rel="noopener">查看教程</a><form method="post" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">{% include 'ai_settings_fields.html' %}<div class="actions"><button class="button primary" name="action" value="save">保存 AI 设置</button><button class="button secondary" name="action" value="test">测试连接（虚构报告）</button></div></form></section>
+{% include 'cloud_settings.html' %}
+{% include 'lan_settings.html' %}
+{% include 'desktop_settings.html' %}
+{% include 'outside_settings.html' %}
+<section class="panel setup-panel" id="remote-maintenance"><h2>远程维护</h2>
+<p>仅保存已有维护工具使用的配置。保存不会安装、启动或接管后台服务。</p>
+<p><a class="button secondary" href="{{ tutorial_url('remote.maintenance') }}" target="_blank" rel="noopener">查看教程</a></p>
+<form method="post" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="remote">
+<label class="checkbox"><input type="checkbox" name="remote_enabled" value="1"{% if remote_config.enabled %} checked{% endif %}>启用已有远程维护配置</label>
+{% for key,label in [('public_url','公网 HTTPS 地址'),('local_url','本机回环地址'),('tunnel_name','隧道名'),('backend_label','后端服务标签'),('tunnel_label','隧道服务标签'),('maintenance_label','维护服务标签')] %}<label>{{ label }}<input name="{{ key }}" value="{{ remote_config.get(key, '') }}" autocomplete="off"></label>{% endfor %}
+<button class="button secondary">保存远程维护配置</button></form></section>
+{% endblock %}

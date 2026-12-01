@@ -1,0 +1,246 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon, member_choices with context %}
+{% block title %}{{ '核对资料' if editing else '资料详情' }} · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='original-view.css', v=ui_version) }}">
+<script defer src="{{ url_for('static', filename='original-view.js', v=ui_version) }}"></script>
+{% endblock %}
+{% block content %}
+<div class="record-view{% if editing %} record-edit{% endif %}">
+<a class="text-link back" href="{{ url_for('archive', member=row.member_id) }}">‹ 资料相册</a>
+<header class="page-head">
+  <div><h1>{{ ('修改资料' if row.confirmed_at else '核对识别结果') if editing else (row.title or types[row.kind]) }}</h1>
+    <p>{{ ('对照原始文件，核对所属家人、日期和识别内容。' if attachments and not photos else '对照原图，核对所属家人、日期和识别内容。') if editing else row.member ~ ' · ' ~ (row.doc_date or '日期未填写') }}</p></div>
+  {% if not editing %}
+  <div class="page-actions">
+    {% if row.kind != 'receipt' %}<a class="button secondary" href="{{ url_for('assessment', member_id=row.member_id) }}">健康评估</a>{% endif %}
+    <a class="button secondary" href="{{ url_for('detail', doc_id=row.id, edit=1) }}">修改资料</a>
+  </div>
+  {% endif %}
+</header>
+<div class="detail-grid{% if editing %} editing-detail{% endif %}">
+  <div class="panel photo-panel" id="original-report">
+    {% set has_scan = (photos | selectattr('scan_enhanced') | list) or (photos | selectattr('scan_corrected') | list) %}
+    <details class="photo-reference"{% if not editing or not photos or (has_scan and not row.confirmed_at) %} open{% endif %}>
+    <summary><span>{{ icon('image') }} {{ '原始文件' if attachments and not photos else ('扫描预览与原图' if has_scan else '原始照片') }}</span><span class="muted">{% if photos %}{{ photos|length }} 张{% endif %}{% if photos and attachments %} · {% endif %}{% if attachments %}{{ attachments|length }} 个文件{% endif %}</span></summary>
+    <div class="photo-pages">
+    {% for attachment in attachments %}
+    <div>
+      <p class="preserve">{{ attachment.filename }}</p>
+      <a class="button secondary" href="{{ url_for('original_attachment', doc_id=row.id, attachment_id=attachment.id) }}">下载原始文件</a>
+    </div>
+    {% endfor %}
+    {% for photo in photos %}
+    <figure id="original-page-{{ loop.index }}">
+      <a href="{{ url_for('photo', photo_id=photo.id) }}" class="photo-preview" target="_blank" rel="noopener" aria-label="放大第 {{ loop.index }} 张照片"><img src="{{ url_for('photo', photo_id=photo.id) }}" alt="第 {{ loop.index }} 张资料照片" {% if not loop.first %}loading="lazy"{% endif %}></a>
+      <figcaption>
+        <a class="text-link photo-preview" href="{{ url_for('photo', photo_id=photo.id) }}" target="_blank" rel="noopener">放大第 {{ loop.index }} 张</a>
+        {% if photo.pdf_sha %}<a class="text-link" href="{{ url_for('original_pdf', doc_id=row.id, digest=photo.pdf_sha) }}">下载原始 PDF</a>
+        {% else %}<a class="text-link" href="{{ url_for('photo', photo_id=photo.id, original=1) }}">下载原图</a>{% endif %}
+        {% if photo.scan_corrected and photo.scan_enhanced %}<small>已拉正 · 文字增强</small>
+        {% elif photo.scan_corrected %}<small>已拉正</small>
+        {% elif photo.scan_enhanced %}<small>文字增强</small>{% endif %}
+      </figcaption>
+    </figure>
+    {% endfor %}
+    {% if editing or not photos %}<details class="original-ocr"{% if not photos %} open{% endif %}><summary>查看识别原文</summary><pre class="ocr-text">{{ row.ocr_text or '没有识别出可用文字。' }}</pre></details>{% endif %}
+    </div>
+    </details>
+  </div>
+  <section class="panel document-fields">
+    {% if not editing %}
+    <details class="record-meta" open>
+      <summary><span>识别摘录与归档信息</span><span class="record-meta-chevron" aria-hidden="true">{{ icon('right') }}</span></summary>
+      <div class="record-meta-content">
+    {% endif %}
+    <div class="section-head">
+      <h2>{{ '确认资料' if editing else '归档信息' }}</h2>
+      <span class="status {{ 'done' if row.confirmed_at else 'waiting' }}">{{ '已归档' if row.confirmed_at else '待确认' }}</span>
+    </div>
+    {% if confirmed_review %}{% with review_document=row %}{% include 'confirmed_ai_review.html' %}{% endwith %}{% endif %}
+    {% set similar_photos = photos | selectattr('duplicate_photo_id') | list if not row.confirmed_at else [] %}
+    {% for candidate in similar_photos %}
+      <div class="alert notice photo-comparison">
+        <strong>可能是重复照片</strong>
+        <div class="comparison-pair">
+          <figure>
+            <a href="{{ url_for('photo', photo_id=candidate.id) }}" class="photo-preview" target="_blank" rel="noopener" aria-label="放大本次上传的照片"><img src="{{ url_for('photo', photo_id=candidate.id) }}" alt="本次上传的照片" loading="lazy"></a>
+            <figcaption>本次上传</figcaption>
+          </figure>
+          <figure>
+            <a href="{{ url_for('photo', photo_id=candidate.duplicate_photo_id) }}" class="photo-preview" target="_blank" rel="noopener" aria-label="放大已有照片"><img src="{{ url_for('photo', photo_id=candidate.duplicate_photo_id) }}" alt="已有照片" loading="lazy"></a>
+            <figcaption>{% if candidate.duplicate_document_id != row.id %}<a href="{{ url_for('detail', doc_id=candidate.duplicate_document_id) }}" class="text-link">查看已有资料</a>{% else %}同批先上传的照片{% endif %}</figcaption>
+          </figure>
+        </div>
+        {% if g.user.admin or g.user.id == row.uploader %}
+        <form method="post" action="{{ url_for('remove_duplicate_photo', photo_id=candidate.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="version" value="{{ row.updated_at }}">
+          <button type="submit" class="button secondary">是同一页，移除本次照片</button>
+        </form>
+        {% endif %}
+      </div>
+    {% endfor %}
+    {% if row.upload_job_id %}
+      <p><a class="text-link" href="{{ url_for('review_upload_batch', job_id=row.upload_job_id) }}">查看本次上传分组</a></p>
+    {% endif %}
+    {% if row.group_review and not row.confirmed_at %}<p class="alert notice">{{ row.group_review }}</p>{% endif %}
+    {% if visit_documents %}
+      <div class="alert notice">
+        <strong>同一就诊组</strong>
+        <ul>{% for item in visit_documents %}
+          <li><a class="text-link" href="{{ url_for('detail', doc_id=item.id) }}">{{ item.title or types[item.kind] }}{% if item.doc_date %} · {{ item.doc_date }}{% endif %}</a></li>
+        {% endfor %}</ul>
+      </div>
+    {% endif %}
+    {% if row.source_document_id %}
+      <p><a class="text-link" href="{{ url_for('detail', doc_id=row.source_document_id) }}">查看同批资料</a></p>
+    {% endif %}
+    {% if related_receipts %}
+      <div class="alert notice">
+        <strong>同批缴费单</strong>
+        <ul>{% for receipt in related_receipts %}
+          <li><a class="text-link" href="{{ url_for('detail', doc_id=receipt.id) }}">{{ receipt.title or '缴费单' }} · {{ '已归档' if receipt.confirmed_at else '待核对' }}</a></li>
+        {% endfor %}</ul>
+      </div>
+    {% endif %}
+    {% if editing %}
+      {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+      {% if not row.confirmed_at and not error %}
+      <div class="ai-review-status">
+        {% if not ai_enabled %}<p>AI 整理已关闭，可以直接核对归档；管理员可在设置中启用。</p>{% endif %}
+        <p class="alert notice" role="status" data-ai-status="{{ url_for('ai_status', doc_id=row.id) }}" data-waiting="{{ 'true' if ai_draft.pending else 'false' }}">{% if ai_draft.pending %}{{ 'AI 已排队，稍后自动整理。' if ai_draft.queued else 'AI 正在整理，可以先核对原图。' }}{% elif ai_draft.unavailable %}整理暂未完成，文字和照片已保留，可以重试。{% elif ai_draft %}整理已完成，请核对预填内容。{% else %}可对照识别文字核对，或用 AI 整理。{% endif %}</p>
+        <form method="post" action="{{ url_for('retry_ai', doc_id=row.id) }}" data-ai-retry{% if ai_draft.pending %} hidden{% endif %}>
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ fields.updated_at }}">
+          <button type="submit" class="button secondary"{% if not ai_enabled %} disabled{% endif %}>{{ '重新整理' if row.ai_draft else '用 AI 整理' }}</button>
+        </form>
+      </div>
+      {% endif %}
+      {% if row.ocr_partial %}<div class="alert notice">部分照片未识别出文字，请看原图填写。</div>{% endif %}
+      <form class="stack" method="post" id="review-form">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="version" value="{{ fields.updated_at }}">
+        {% if row.patient_hint %}
+        <div class="patient-hint" data-patient-name="{{ row.patient_hint }}">
+          <p>原图识别姓名 <strong>{{ row.patient_hint }}</strong></p>
+          <p data-member-summary hidden>当前归档到 <strong data-current-member></strong> 的档案</p>
+          <button type="button" class="button secondary" data-match-member hidden></button>
+          <small>请对照原始照片确认所属家人。</small>
+        </div>
+        {% endif %}
+        {% if row.assignment_pending %}<p class="alert notice">待分配：请明确选择这份收件箱资料所属的家人，再确认归档。</p>{% endif %}
+        {{ member_choices(people, fields.member_id, '所属家人') }}
+        {% if related_receipts|rejectattr('confirmed_at')|list %}
+        <label class="checkbox"><input type="checkbox" name="move_batch" value="1" checked>调整所属家人时，一并调整同批待核对缴费单</label>
+        {% endif %}
+        <div class="field-grid">
+          <label>资料类型<select name="kind" id="doc-kind" required>{% for key, value in types.items() if key != 'policy' %}<option value="{{ key }}" {% if fields.kind == key %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></label>
+          <label>单据或就诊日期<input type="date" name="doc_date" value="{{ fields.doc_date }}"></label>
+          <label>医院或机构<input name="hospital" value="{{ fields.hospital }}" maxlength="100"></label>
+        </div>
+        <label>标题（可选）<input name="title" value="{{ fields.title }}" maxlength="100"></label>
+        <fieldset id="receipt-fields">
+          <legend>收费单据金额（元）</legend>
+          <p class="muted">按原单据录入。未注明的金额可留空。</p>
+          <div class="field-grid">
+            <label>费用总额<input name="gross" value="{{ fields.gross }}" inputmode="decimal" maxlength="24"></label>
+            <label>个人支付<input name="personal" value="{{ fields.personal }}" inputmode="decimal" maxlength="24"></label>
+            <label>医保支付<input name="insurance" value="{{ fields.insurance }}" inputmode="decimal" maxlength="24"></label>
+            <label>单据号<input name="receipt_no" value="{{ fields.receipt_no }}" maxlength="60"></label>
+          </div>
+          <label class="receipt-payer">支付人
+            <select name="payer" required>
+              {% for person in people %}<option value="{{ person.id }}"{% if fields.payer_id == person.id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
+            </select>
+            <small>默认是上传人，由其他家人付款时可以更改。</small>
+          </label>
+          <label class="checkbox"><input type="checkbox" name="included" value="1" id="include-receipt" {% if fields.included %}checked{% endif %}>计入年度医疗费用</label>
+        </fieldset>
+        <fieldset id="clinical-fields"{% if fields.kind == 'receipt' %} hidden disabled{% endif %}>
+          <legend>健康评估与就诊汇总</legend>
+          <p class="muted">请对照原资料核对，留空的项目会提示待补充。</p>
+          <div class="clinical-grid">
+            {% for key, label in clinical_labels.items() %}
+            {% if key == 'followup_date' %}
+            <label>{{ label }}<input type="date" name="{{ key }}" value="{{ clinical[key] or '' }}"></label>
+            {% elif key == 'measurements' %}
+            <label id="report-metrics" class="report-metrics">{{ label }}
+              <textarea name="{{ key }}" rows="3" maxlength="{{ clinical_limit }}" spellcheck="false">{{ clinical[key] or '' }}</textarea>
+              <small>对照原报告核对。每行一个指标，例如「空腹血糖 | 5.6 | mmol/L」。</small>
+            </label>
+            {% elif key == 'department' %}
+            <label>{{ label }}<input name="{{ key }}" value="{{ clinical[key] or '' }}" maxlength="{{ department_limit }}"></label>
+            {% else %}
+            <label>{{ label }}<textarea name="{{ key }}" rows="2" maxlength="{{ clinical_limit }}">{{ clinical[key] or '' }}</textarea>{% if key == 'abnormal_findings' %}<small>填写原报告标明的异常项目和结果。</small>{% endif %}</label>
+            {% endif %}
+            {% endfor %}
+          </div>
+        </fieldset>
+        {% if duplicates %}
+          <div class="alert notice">
+            <strong>可能是重复费用</strong>
+            <ul>{% for item in duplicates %}<li><a href="{{ url_for('detail', doc_id=item.id) }}" target="_blank" rel="noopener">{{ item.title or item.hospital or '缴费单' }} · {{ item.doc_date }} · 单据号 {{ item.receipt_no or '未填' }}</a></li>{% endfor %}</ul>
+            <label class="checkbox"><input type="checkbox" name="distinct_receipt" value="1">已核对，这是一笔独立费用</label>
+          </div>
+        {% endif %}
+        <label>备注<textarea name="notes" rows="3" maxlength="3000">{{ fields.notes }}</textarea></label>
+        <div class="review-actions"><button type="submit" class="button primary">{{ icon('check') }} {{ '保存修改' if row.confirmed_at else '保留照片并归档' if similar_photos else '确认并归档' }}</button></div>
+      </form>
+    {% else %}
+      <dl class="info-list">
+        {% for label, value in [('资料类型',types[row.kind]),('所属家人',row.member),('日期',row.doc_date),('医院或机构',row.hospital),('上传人',row.uploader_name),('最后确认',row.confirmer_name)] %}
+        <div><dt>{{ label }}</dt><dd>{{ value or '—' }}</dd></div>
+        {% endfor %}
+        {% if row.kind == 'receipt' %}
+        {% for label, value in [('单据号',row.receipt_no or '—'),('支付人',row.payer_name),('费用总额（元）',row.gross|money),('个人支付（元）',row.personal|money),('医保支付（元）',row.insurance|money),('年度费用','已计入' if row.included else '仅归档')] %}
+        <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+        {% endfor %}
+        {% endif %}
+      </dl>
+      {% if row.notes %}<h3>备注</h3><p class="preserve">{{ row.notes }}</p>{% endif %}
+      {% if row.kind != 'receipt' and (row.kind != 'other' or clinical.values()|select|list) %}
+      <div class="clinical-readout">
+        <h3>就诊与检查记录</h3>
+        {% if clinical.values()|select|list %}
+        <dl class="info-list">
+          {% for key, label in clinical_labels.items() if clinical[key] and key != 'measurements' %}
+          <div><dt>{{ label }}</dt><dd class="preserve">{{ clinical[key] }}</dd></div>
+          {% endfor %}
+          {% if measurements %}
+          <div><dt>检查指标</dt><dd>{% for name, value, unit in measurements %}<div>{{ name }} · {{ value }} {{ unit }}</div>{% endfor %}</dd></div>
+          {% endif %}
+        </dl>
+        {% else %}
+        <p>检查、诊断和处理经过待补充。</p>
+        <a class="text-link" href="{{ url_for('detail', doc_id=row.id, edit=1, _anchor='clinical-fields') }}">核对并补充资料</a>
+        {% endif %}
+      </div>
+      {% endif %}
+    {% endif %}
+    {% if g.user.admin or g.user.id == row.uploader %}
+    <details class="remove">
+      <summary>移除这份资料</summary>
+      <p>照片和档案会一并移除，已计入的费用也会从年度汇总中扣除。</p>
+      <form method="post" action="{{ url_for('delete_document', doc_id=row.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ row.updated_at }}">
+        <button class="button danger" type="submit">确认移除</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if not editing %}
+    {% if photos %}<details class="original-ocr"><summary>查看识别原文</summary><pre class="ocr-text">{{ row.ocr_text or '没有识别出可用文字。' }}</pre></details>{% endif %}
+      </div>
+    </details>
+    {% endif %}
+  </section>
+</div>
+{% if photos %}<dialog id="photo-dialog" class="photo-dialog" aria-labelledby="photo-dialog-title">
+  <div class="photo-dialog-head">
+    <h2 id="photo-dialog-title">原始照片</h2>
+    <button type="button" class="button secondary" data-photo-zoom aria-pressed="false">放大</button>
+    <form method="dialog"><button type="submit" class="button secondary">关闭</button></form>
+  </div>
+  <div class="photo-dialog-scroll"><img alt=""></div>
+</dialog>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,6 @@
+{
+  "release": "20261124",
+  "version": "3.13.18",
+  "arm64": {"target": "aarch64", "sha256": "296f0903cccda15a5c9d3d8393cd2204718aeffd9b095a00f812d75c7b1c0967"},
+  "x86_64": {"target": "x86_64", "sha256": "bb16e167ec9e38368118ce3e43ba2c7852fea2cdba16e1852555a8997747f78a"}
+}

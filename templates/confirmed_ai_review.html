@@ -1,0 +1,34 @@
+<details class="confirmed-ai-review"{% if editing %} open{% endif %}>
+  <summary><strong>AI 复核建议</strong>
+    {% if confirmed_review.state == 'queued' %} · 排队中
+    {% elif confirmed_review.state == 'running' %} · 正在整理
+    {% elif confirmed_review.state == 'failed' %} · 待重试
+    {% elif confirmed_review.has_result %} · 已整理{% endif %}
+  </summary>
+  <p>请对照原件核对。保存修改后，才会更新归档和汇总。</p>
+  {% if confirmed_review.comparisons %}
+    <dl>
+      {% for label, current, suggestion in confirmed_review.comparisons %}
+        <dt>{{ label }}</dt>
+        <dd><span>已归档</span> {{ current or '未填写' }}</dd>
+        <dd><span>AI 摘录</span> {{ suggestion }}</dd>
+      {% endfor %}
+    </dl>
+    {% if not editing %}<p><a class="text-link" href="?edit=1">对照建议修改资料</a></p>{% endif %}
+  {% elif confirmed_review.has_result %}
+    <p>本次没有找到可核对的字段摘录。</p>
+  {% endif %}
+  {% if confirmed_review.state in ('queued', 'running') %}
+    <a class="text-link" href="{{ request.path }}{% if editing %}?edit=1{% endif %}">刷新查看进度</a>
+  {% elif not ai_enabled %}
+    <p>AI 整理已关闭；管理员可在设置中启用。</p>
+  {% elif confirmed_review.readable %}
+    <form action="{{ url_for('retry_confirmed_ai', doc_id=review_document.id) }}" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="version" value="{{ review_document.updated_at }}">
+      <button type="submit" class="button secondary">{{ '重新整理' if confirmed_review.has_result else '提取复核建议' }}</button>
+    </form>
+  {% else %}
+    <p>这份资料还没有可读取的文字，请打开原件核对。</p>
+  {% endif %}
+</details>

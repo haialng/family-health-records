@@ -1,0 +1,30 @@
+<section class="panel setup-panel" id="cloud-sync"><h2>云同步</h2><p class="actions"><a class="button secondary" href="{{ tutorial_url('cloud.overview') }}" target="_blank" rel="noopener">查看教程</a><a class="button secondary" href="{{ tutorial_url('cloud.icloud') }}" target="_blank" rel="noopener">iCloud · 查看教程</a><a class="button secondary" href="{{ tutorial_url('cloud.onedrive') }}" target="_blank" rel="noopener">OneDrive · 查看教程</a><a class="button secondary" href="{{ tutorial_url('cloud.custom') }}" target="_blank" rel="noopener">自定义文件夹 · 查看教程</a></p>
+<p><strong>数据库始终只在本机，不能放入云盘。</strong>云盘仅存放加密备份、收件箱原件和主动开启的复诊汇总 PDF；云盘客户端负责在设备之间传输文件。</p>
+<form method="post" action="{{ url_for('sync_settings') }}" class="stack">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<label>同步位置<select name="sync_provider">
+{% for value,label in [('off','不同步（默认）'),('icloud','iCloud 云盘'),('onedrive','OneDrive'),('custom','自定义文件夹')] %}<option value="{{ value }}"{% if cloud_config.provider == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+{% if not cloud_locations.icloud.available %}<p>iCloud：{{ cloud_locations.icloud.reason }} <a href="{{ url_for('cloud_help', provider='icloud') }}">设置图文教程</a></p>{% endif %}
+{% if not cloud_locations.onedrive.available %}<p>OneDrive：{{ cloud_locations.onedrive.reason }} <a href="{{ url_for('cloud_help', provider='onedrive') }}">设置图文教程</a></p>{% endif %}
+<label>OneDrive 账号位置（检测到多个时请选择）<select name="onedrive_root"><option value="">仅有一个时自动选择</option>{% for location in cloud_locations.onedrive.roots %}<option value="{{ location }}"{% if cloud_config.onedrive_root == location %} selected{% endif %}>{{ location }}</option>{% endfor %}</select></label>
+<label>云盘内子文件夹名（iCloud / OneDrive）<input name="folder_name" value="{{ cloud_config.folder_name or '家庭健康档案' }}" maxlength="80"></label>
+<label>自定义同步文件夹的绝对路径<input name="custom_path" value="{{ cloud_config.custom_path or '' }}" placeholder="例如 /Volumes/同步盘/家庭健康档案"></label>
+{% if cloud_config.root %}<p>当前目录：<code>{{ cloud_config.root }}</code></p>{% endif %}
+<p>保存后创建「备份」「收件箱」「复诊汇总」三个子目录。将照片或 PDF 放在「收件箱/家人称呼/」自动匹配家人；放在根目录或未知称呼目录的资料进入「待分配」，须在核对页明确选择家人。</p>
+<p><a class="button secondary" href="{{ tutorial_url('cloud.inbox') }}" target="_blank" rel="noopener">收件箱用法 · 查看教程</a></p>
+<label class="checkbox"><input type="checkbox" name="delete_original" value="1"{% if cloud_config.get('delete_original',true) %} checked{% endif %}>导入后删除原文件（默认开启）</label><p>取消勾选则移动到「收件箱/已导入/」。文件稳定两次扫描并成功识别保存后才处理原文件；失败保留原处。</p>
+<p><a class="button secondary" href="{{ tutorial_url('cloud.pdf') }}" target="_blank" rel="noopener">复诊汇总 PDF · 查看教程</a></p>
+<label class="checkbox"><input type="checkbox" name="sync_pdf" value="1"{% if cloud_config.sync_pdf %} checked{% endif %}>同步复诊汇总 PDF（默认关闭）</label>
+<label class="checkbox"><input type="checkbox" name="pdf_consent" value="1"{% if cloud_config.sync_pdf %} checked{% endif %}>我知晓：复诊汇总 PDF 是明文，会存在云盘公司的服务器上。</label>
+<button class="button primary">保存云同步设置</button></form>
+<p>应用运行时每分钟扫描；Mac 休眠或应用关闭时暂停，下次启动继续。</p>
+{% for message in sync_status.errors or [] %}<p class="alert error">{{ message }}</p>{% endfor %}
+{% for message in (sync_status.inbox or {}).errors or [] %}<p class="alert error">收件箱：{{ message }}</p>{% endfor %}
+</section>
+<section class="panel setup-panel" id="backup-settings"><h2>加密备份与恢复</h2><p class="actions"><a class="button secondary" href="{{ tutorial_url('backup.key') }}" target="_blank" rel="noopener">恢复密钥 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('backup.create') }}" target="_blank" rel="noopener">加密备份 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('backup.restore') }}" target="_blank" rel="noopener">从备份恢复 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('backup.migrate') }}" target="_blank" rel="noopener">换电脑 · 查看教程</a></p><p>本机数据目录：<code>{{ data_location }}</code></p>
+<p>首次开启时请保存恢复密钥。密钥同时存入本机登录钥匙串；请将下载或打印的密钥另存安全位置。钥匙串中的 AI 接口密钥不包含在备份内。</p>
+{% if backup_config.enabled %}<p>自动备份已开启：应用运行期间每天备份一次，本机和云盘各保留最近 7 份。</p><form method="post" action="{{ url_for('backup_now') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary">立即备份</button></form><form method="post" action="{{ url_for('backup_disable') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button secondary">关闭自动备份</button></form>
+{% else %}<form method="post" action="{{ url_for('backup_key') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary">保存恢复密钥并开启备份</button></form>{% endif %}
+{% if sync_status.backup_time %}<p>最近一次备份：{{ sync_status.backup_time }}<br>解密校验：{{ '通过' if sync_status.backup.verified else '未通过' }}<br>文件：{{ sync_status.backup.file }}</p>{% else %}<p>尚无本机备份记录。</p>{% endif %}
+<p><a class="button secondary" href="{{ url_for('cloud_restore') }}">从备份恢复</a></p><p>恢复前先校验，再自动加密备份当前数据。恢复后需用原有账号登录，并重新设置这台 Mac 的 AI、云同步和备份。若当前 Mac 尚未保存备份密钥，恢复前的自动备份使用本次输入的恢复密钥。</p>
+</section>

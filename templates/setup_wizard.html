@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}首次设置 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<section class="panel setup-panel">
+<h1>首次设置</h1>
+<p class="muted">1 建管理员 → 2 添加家人 → 3 选择 AI → 4 存放与备份 → 完成</p>
+{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+{% if step == 'family' %}
+<h2>添加家人</h2><p><a class="button secondary tutorial-link" href="{{ tutorial_url('setup.family') }}" target="_blank" rel="noopener">查看教程</a></p><p>可以先建立档案，之后在「家人与账号」中开通登录账号；也可以跳过。</p>
+<ul>{% for person in people %}<li>{{ person.name }}</li>{% endfor %}</ul>
+<form method="post" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><label>家人称呼<input name="name" maxlength="32" placeholder="例如 家人甲"></label><div class="actions"><button class="button secondary" name="action" value="add">添加家人</button><button class="button primary" name="action" value="next">继续（可跳过）</button><button class="button secondary" name="action" value="skip" formnovalidate>跳过，稍后在设置中心设置</button></div></form>
+{% elif step == 'ai' %}
+<h2>选择 AI 整理方式</h2><p><a class="button secondary tutorial-link" href="{{ tutorial_url('ai.overview') }}" target="_blank" rel="noopener">查看教程</a></p><p>已默认选中检测到的第一个客户端，勾选同意并保存后才会启用。也可以选择关闭，完全依靠本机识别和人工核对。</p>
+<form method="post" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">{% include 'ai_settings_fields.html' %}<div class="actions"><button class="button secondary" name="action" value="test">测试连接（虚构报告）</button><button class="button primary" name="action" value="save">保存并继续</button><button class="button secondary" name="action" value="skip" formnovalidate>跳过，稍后在设置中心设置</button></div></form>
+{% elif step == 'storage' %}
+<h2>数据存放与备份</h2><p><a class="button secondary tutorial-link" href="{{ tutorial_url('backup.key') }}" target="_blank" rel="noopener">查看教程</a></p><p>家人手机可以在设置页开启「允许家里的手机访问」，扫码配对后登录。同一 Wi-Fi 用家庭局域网；在外面可选择下方的 Cloudflare 或 Tailscale，也可继续使用云盘收件箱。</p><p>档案、原件与识别结果只保存在本机：</p><p><code>{{ data_location }}</code></p><p>数据库本身永远不放进云盘。完成设置后，可在设置页保存恢复密钥、开启每天加密备份，并选择云盘同步。云盘只放加密备份、收件箱照片及主动开启的明文复诊汇总 PDF。</p><p><a href="{{ url_for('cloud_restore') }}">我在别的 Mac 上用过，从备份恢复</a></p>
+{% include 'outside_settings.html' %}
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><div class="actions"><button class="button primary" type="submit">完成设置，进入档案</button><button class="button secondary" name="action" value="skip" formnovalidate>跳过，稍后在设置中心设置</button></div></form>
+{% elif step == 'done' %}
+<h2>首次设置已完成</h2><p data-missing-count="{{ missing_count }}">还有 {{ missing_count }} 项基础设置待完成；随时可以从导航栏进入设置中心。</p>
+{% if skipped_cards %}<h3>本次跳过的项目</h3><p class="muted">以下按需功能可保持未开启，不计入基础设置数量。</p><ul>{% for card in skipped_cards %}<li>{{ card.name }} <a class="button secondary" href="{{ card.href }}">去设置</a> <a class="button secondary tutorial-link" href="{{ tutorial_url(card.tutorial) }}" target="_blank" rel="noopener">查看教程</a></li>{% endfor %}</ul>{% else %}<p>本次没有待补的跳过项目。</p>{% endif %}
+<div class="actions"><a class="button primary" href="{{ url_for('home') }}">进入家庭档案</a><a class="button secondary" href="{{ url_for('settings_center') }}">进入设置中心</a></div>
+{% endif %}
+</section>
+{% endblock %}

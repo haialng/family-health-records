@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon, member_choices with context %}
+{% block title %}上传资料 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}
+<script type="module" src="{{ url_for('static', filename='browser-scanner.js') }}"></script>
+{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>上传资料</h1><p>先选是哪位家人的资料，再拍照或选择文件。</p></div></header>
+<p class="actions"><a class="button secondary" href="{{ tutorial_url('cloud.inbox') }}" target="_blank" rel="noopener">云盘收件箱 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('phone.home-screen') }}" target="_blank" rel="noopener">添加到主屏幕 · 查看教程</a></p>
+<section class="panel form-panel">
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  <form action="{{ url_for('upload') }}" data-batch-url="{{ url_for('start_upload_batch') }}" method="post" enctype="multipart/form-data" class="stack" id="upload-form">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="photo_corners" id="photo-corners">
+    {{ member_choices(people, member_id, '这是谁的资料？') }}
+    <label>资料类型<select name="type">
+      <option value="auto"{% if not policy_hint %} selected{% endif %}>自动识别 · 病历、缴费单、保单等</option>
+      <option value="policy"{% if policy_hint %} selected{% endif %}>保险保单</option>
+    </select></label>
+    <div class="photo-picker">
+      <p>可一次选择多份资料或多页原件。支持照片及 PDF，每个文件不超过 16 MB。</p>
+      {% if lan_http %}<p class="alert notice">当前通过家庭局域网 HTTP 访问。浏览器不允许网页直接取景，请用「拍照或从相册选择」，由手机系统相机或相册提供照片。</p>{% endif %}
+      <div class="picker-actions">
+        <button type="button" class="button primary" id="scan-open" hidden>{{ icon('camera') }} 拍照</button>
+        <label class="button primary file-label">{{ icon('camera') }} {% if lan_http %}拍照或从相册选择{% else %}拍照{% endif %}
+          <input type="file" accept="image/*" capture="environment" name="photos" id="camera-input">
+        </label>
+        <label class="button secondary file-label">{{ icon('image') }} 选照片或 PDF
+          <input type="file" accept="image/*,.heic,.heif,application/pdf,.pdf" multiple name="photos" id="album-input">
+        </label>
+      </div>
+      <div id="file-list" class="file-list" aria-live="polite"></div>
+      <noscript><p>当前浏览器关闭了 JavaScript，每次最多上传 4 张照片。需要添加多页时，请在相册一次选齐。</p></noscript>
+    </div>
+    <p class="recipient" data-member-summary hidden>这份资料将保存到 <strong data-current-member></strong> 的档案</p>
+    <label class="checkbox"><input type="checkbox" name="codex" value="1"{% if ai_enabled %} checked{% else %} disabled{% endif %}>用已设置的 AI 整理分组和字段</label>
+    <small>照片在 Mac 识别。AI 整理按设置使用所选客户端或接口；云端方式会发送过滤后的文字。本机模型在本机运行。关闭 AI 后仍可上传并人工核对。</small>
+    <div class="form-foot">
+      <span class="privacy">{{ icon('shield') }} 照片在本机识别</span>
+      <button type="submit" class="button primary" id="submit-photos">上传并识别 {{ icon('arrow') }}</button>
+    </div>
+    <div id="upload-feedback" class="alert notice" role="alert" hidden></div>
+  </form>
+</section>
+<dialog id="camera-scanner" class="camera-scanner" aria-labelledby="scan-heading">
+  <div class="photo-dialog-head">
+    <h2 id="scan-heading">拍照扫描</h2>
+    <button type="button" class="button secondary" id="scan-close">关闭</button>
+  </div>
+  <div class="scanner-stage">
+    <video muted autoplay playsinline></video>
+    <canvas id="scan-overlay" aria-hidden="true"></canvas>
+    <canvas id="scan-preview" role="img" aria-label="照片预览" hidden></canvas>
+  </div>
+  <p class="scanner-status" id="scan-status" role="status"></p>
+  <div class="scanner-actions">
+    <button type="button" class="button primary" id="scan-take" disabled>拍一张</button>
+    <button type="button" class="button secondary" id="scan-retry" hidden>重拍</button>
+    <button type="button" class="button primary" id="scan-keep" hidden>使用这张</button>
+    <button type="button" class="button secondary" id="scan-system">用系统相机</button>
+  </div>
+</dialog>
+<dialog id="upload-progress" class="upload-progress" aria-labelledby="progress-title">
+  <div class="progress-spinner" aria-hidden="true"></div>
+  <h2 id="progress-title">正在上传照片</h2>
+  <p id="progress-status" role="status" aria-live="polite">请保持此页面打开。</p>
+</dialog>
+{% endblock %}

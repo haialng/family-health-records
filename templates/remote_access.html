@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon %}
+{% block title %}授权设备 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<section class="auth-card panel">
+  <div class="brand"><span class="brand-icon">{{ icon('heart') }}</span>{{ app_brand.app_name }}</div>
+  <h1>授权这台设备</h1>
+  <p class="muted">首次使用时，输入家人给您的配对码，再登录档案。</p>
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="{{ url_for('remote_pair') }}" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>设备配对码<input name="code" required maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+    <button class="button primary" type="submit">授权设备 {{ icon('arrow') }}</button>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon, amount_cards %}
+{% block title %}医疗费用 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='expenses.css', v=ui_version) }}">{% endblock %}
+{% macro expense_value(amount) %}{{ amount|money if amount is not none else '未填写' }}{% endmacro %}
+{% block content %}
+<div class="expenses-page">
+<header class="page-head"><div><h1>年度医疗费用</h1><p>按单据日期汇总已确认并计入费用的缴费单。</p></div></header>
+<form class="expense-filters" method="get" data-auto-submit>
+  <label>年度<select name="year">{% for value in years %}<option value="{{ value }}" {% if year == value %}selected{% endif %}>{{ value }} 年</option>{% endfor %}</select></label>
+  <label>就诊人<select name="member"><option value="">全家</option>{% for person in people %}<option value="{{ person.id }}" {% if member and member.id == person.id %}selected{% endif %}>{{ person.name }}</option>{% endfor %}</select></label>
+  <label>支付人<select name="payer"><option value="">全部支付人</option>{% for person in people %}<option value="{{ person.id }}"{% if payer and payer.id == person.id %} selected{% endif %}>{{ person.name }}</option>{% endfor %}</select></label>
+  <button type="submit" class="button secondary" data-filter-submit>查看汇总</button>
+</form>
+<p class="expense-scope">{{ year }}年 · {{ member.name if member else '全家' }}就诊费用{% if payer %} · {{ payer.name }}支付{% endif %}</p>
+{% if pending_receipts %}<p class="alert notice"><a href="{{ url_for('archive', member=member.id if member else '', kind='receipt', state='pending') }}">{{ pending_receipts }} 份缴费单待核对，尚未计入费用</a></p>{% endif %}
+{{ amount_cards(amounts, rows|length) }}
+{% if rows %}
+{% set plot = namespace(refund=false, positive=false) %}
+{% for month in months %}
+  {% set amount = month.totals[chart_key].amount %}
+  {% if amount is not none and amount < 0 %}{% set plot.refund = true %}{% endif %}
+  {% if amount is not none and amount > 0 %}{% set plot.positive = true %}{% endif %}
+{% endfor %}
+<div class="expense-grid">
+  <section class="panel">
+    <div class="section-head"><h2>每月医疗费用</h2><span class="muted">{{ chart_label }}（元）</span></div>
+    <ol class="expense-chart{% if plot.refund %} has-refund{% if not plot.positive %} only-refund{% endif %}{% endif %}" aria-hidden="true">
+      {% for month in months %}
+      {% set amount = month.totals[chart_key].amount %}
+      <li class="expense-month{% if amount is not none %} recorded{% endif %}">
+        <div class="expense-month-plot">
+          {% if amount is not none and amount != 0 %}
+          <progress class="expense-month-bar{% if amount < 0 %} refund{% endif %}" max="100" value="{{ [month.bar, 1]|max }}"></progress>
+          {% elif amount is not none %}
+          <span class="expense-month-zero"></span>
+          {% elif month.count %}
+          <span class="expense-month-unknown"></span>
+          {% endif %}
+        </div>
+        <span>{{ month.number }}</span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% if plot.refund %}<p class="expense-chart-note">零线以下为净退款</p>{% endif %}
+    <details class="expense-month-details">
+      <summary>查看每月金额</summary>
+      <dl>
+        {% for month in months %}
+        <div>
+          <dt>{{ month.number }} 月</dt>
+          <dd>
+            {{ expense_value(month.totals[chart_key].amount) if month.count else '无单据' }}
+            {% if month.totals.gross.known and month.totals.gross.missing %}<small>{{ month.totals.gross.missing }} 笔未填写</small>{% endif %}
+          </dd>
+        </div>
+        {% endfor %}
+      </dl>
+    </details>
+  </section>
+  <section class="panel">
+    <div class="section-head"><h2>按就诊人汇总</h2></div>
+    {% for name, (count, amounts) in by_person.items() %}
+    <div class="person-expense">
+      <div><span class="avatar">{{ name[0] }}</span><strong>{{ name }}</strong><small>{{ count }} 笔</small></div>
+      <dl>
+        <div><dt>个人支付</dt><dd>{{ expense_value(amounts.personal.amount) }}</dd></div>
+        <div><dt>总额</dt><dd>{{ expense_value(amounts.gross.amount) }}</dd></div>
+        <div><dt>医保支付</dt><dd>{{ expense_value(amounts.insurance.amount) }}</dd></div>
+      </dl>
+    </div>
+    {% endfor %}
+  </section>
+</div>
+<section class="panel payer-summary">
+  <div class="section-head"><h2>当前范围的支付人汇总</h2><span class="muted">个人支付（元）</span></div>
+  <dl class="payer-totals">
+    {% for name, (count, paid) in by_payer.items() %}
+    <div>
+      <dt><strong>{{ name }}</strong><small>{{ count }} 笔{% if paid.missing %} · {{ paid.missing }} 笔金额未填写{% endif %}</small></dt>
+      <dd>{{ expense_value(paid.amount) }}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+</section>
+<section class="panel ledger">
+  <div class="section-head"><h2>费用明细</h2><span class="muted">单位为元</span></div>
+  <div class="table-wrap">
+    <table class="expense-ledger" role="table">
+      <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">缴费单</th><th scope="col" role="columnheader">日期</th><th scope="col" role="columnheader">就诊人</th><th scope="col" role="columnheader">支付人</th><th scope="col" role="columnheader" class="numeric">个人支付</th><th scope="col" role="columnheader" class="numeric">总额</th><th scope="col" role="columnheader" class="numeric">医保支付</th></tr></thead>
+      <tbody role="rowgroup">
+        {% for row in rows %}
+        <tr role="row">
+          <td class="expense-ledger-title" role="cell"><a class="text-link" href="{{ url_for('detail', doc_id=row.id) }}">{{ row.title or row.hospital or '缴费单' }}</a></td>
+          <td class="expense-ledger-meta expense-ledger-date" role="cell"><span class="expense-ledger-label" aria-hidden="true">日期</span>{{ row.doc_date }}</td>
+          <td class="expense-ledger-meta" role="cell"><span class="expense-ledger-label" aria-hidden="true">就诊人</span>{{ row.member }}</td>
+          <td class="expense-ledger-meta" role="cell"><span class="expense-ledger-label" aria-hidden="true">支付人</span>{{ row.payer_name }}</td>
+          <td class="numeric" role="cell"><span class="expense-ledger-label" aria-hidden="true">个人支付</span>{{ expense_value(row.personal) }}</td>
+          <td class="numeric" role="cell"><span class="expense-ledger-label" aria-hidden="true">总额</span>{{ expense_value(row.gross) }}</td>
+          <td class="numeric" role="cell"><span class="expense-ledger-label" aria-hidden="true">医保支付</span>{{ expense_value(row.insurance) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<div class="panel empty expense-empty">{{ icon('receipt') }}<p>{{ year }} 年暂无计入费用的缴费单。</p><a class="button secondary" href="{{ url_for('upload', member=member.id if member else none) }}">上传缴费单</a></div>
+{% endif %}
+</div>
+{% endblock %}

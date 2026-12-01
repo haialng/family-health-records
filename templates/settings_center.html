@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}设置中心 · {{ app_brand.app_name }}{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>设置中心</h1><p>还有 <strong id="basic-settings-count" data-missing-count="{{ missing_count }}">{{ missing_count }}</strong> 项基础设置待完成。</p><p class="muted">只统计基础设置，按需功能可保持关闭。状态来自本机保存的设置和上次结果；连接检查与更新检查需手动点击。</p></div></header>
+{% for group, title, description in [('basic', '基础设置', '先建立家人档案和账号，选择 AI 方式，并保存恢复密钥、开启备份。'), ('optional', '按需开启', '根据家里的使用方式选择；未开启的功能不计入待办。'), ('tools', '工具', '需要时再使用，无需预先配置。')] %}
+<section class="settings-group" data-settings-group="{{ group }}" aria-labelledby="settings-group-{{ group }}">
+<header class="settings-group-heading"><h2 id="settings-group-{{ group }}">{{ title }}</h2><p class="muted">{{ description }}</p></header>
+<div class="settings-grid">
+{% for card in cards if card.group == group %}
+<section class="panel settings-card" id="setting-{{ card.key }}" data-setting-key="{{ card.key }}">
+<h3>{{ card.name }}</h3><p>{{ card.description }}</p>
+{% if card.status %}<p class="settings-status-row"><span class="setting-status status-badge status-badge--{{ card.status_class }}" role="status">{{ card.status }}</span></p>{% endif %}
+{% if card.reason %}<p class="settings-reason{% if card.status == '有问题' %} settings-reason--error{% endif %}">{{ card.reason }}</p>{% endif %}
+{% if card.key == 'tutorials' %}
+{% if local_settings %}<form method="post" action="{{ url_for('settings_center') }}" class="stack settings-preference-form"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="tutorials"><label class="checkbox"><input type="checkbox" name="offline_only" value="1"{% if offline_only %} checked{% endif %}>只用离线教程</label><button class="button secondary">保存教程偏好</button></form>{% else %}<p>请在这台 Mac 的本机页面更改教程偏好。</p>{% endif %}
+<div class="actions"><a class="button secondary tutorial-link" href="{{ tutorial_url(card.tutorial) }}" target="_blank" rel="noopener">查看教程</a></div>
+{% else %}
+<div class="actions"><a class="button primary" href="{{ card.href }}">{{ '打开工具' if group == 'tools' else '去设置' }}</a><a class="button secondary tutorial-link" href="{{ tutorial_url(card.tutorial) }}" target="_blank" rel="noopener">查看教程</a></div>
+{% endif %}
+</section>
+{% endfor %}
+</div></section>
+{% endfor %}
+{% endblock %}

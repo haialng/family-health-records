@@ -1,0 +1,5 @@
+-r requirements.txt
+Pillow>=10,<13
+reportlab>=4,<5
+pytest>=8,<10
+pypdf>=5,<7

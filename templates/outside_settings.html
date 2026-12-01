@@ -1,0 +1,32 @@
+<section class="panel setup-panel" id="outside-access"><h2>手机在外面访问</h2><p class="actions"><a class="button secondary" href="{{ tutorial_url('outside.overview') }}" target="_blank" rel="noopener">查看教程</a><a class="button secondary" href="{{ tutorial_url('outside.free-domain') }}" target="_blank" rel="noopener">免费域名 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('outside.nameservers') }}" target="_blank" rel="noopener">修改 NS · 查看教程</a></p>
+<p>默认关闭。Cloudflare 提供 HTTPS，手机只需浏览器；Tailscale 不要域名，Mac 和手机都要安装并登录。</p>
+{% if not outside_local %}<p>请在这台 Mac 的本机管理员页面管理。</p>{% else %}
+{% if outside_error %}<p class="alert error">{{ outside_error }}</p>{% endif %}
+<form method="post" action="{{ url_for('outside_settings') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="enable">
+<label>选择访问方式<select name="method"><option value="off"{% if not outside_config.enabled %} selected{% endif %}>关闭</option><option value="cloudflare"{% if outside_config.enabled and outside_config.method == 'cloudflare' %} selected{% endif %}>Cloudflare 自动建立（推荐）</option><option value="manual"{% if outside_config.enabled and outside_config.method == 'manual' %} selected{% endif %}>Cloudflare 手动令牌</option><option value="tailscale"{% if outside_config.enabled and outside_config.method == 'tailscale' %} selected{% endif %}>Tailscale</option></select></label>
+<input type="hidden" name="power_present" value="1">
+<label class="checkbox"><input type="checkbox" name="power_enabled" value="1"{% if power_status.enabled %} checked{% endif %}>接电源时防止休眠</label>
+<p>默认关闭。开启 Cloudflare 或 Tailscale 时，建议同时打开。只在接电源时阻止系统休眠，显示器仍可关闭；笔记本正在用电池时不阻止休眠。</p>
+<p class="actions"><a class="button secondary" href="{{ tutorial_url('power.keep-awake') }}" target="_blank" rel="noopener">防休眠 · 查看教程</a><a class="button secondary" href="{{ tutorial_url('power.home-server') }}" target="_blank" rel="noopener">把 Mac 当家里的服务器 · 查看教程</a></p><p role="status">防休眠：{{ power_status.message }}</p>
+<button class="button secondary" formaction="{{ url_for('power_settings') }}" formnovalidate>只保存防休眠设置</button>
+<p>Cloudflare 需要免费账号和已激活的域名。令牌只存 Mac 钥匙串，不存档案、备份或命令参数；不调用系统里另装的 cloudflared。HTTPS 在 Cloudflare 解密后转给此 Mac，Cloudflare 能接触传输内容。开启代表同意该数据去向。</p>
+<label>Cloudflare 公网网址<input type="url" name="public_url" value="{{ outside_config.public_url or '' }}" placeholder="https://health.your-domain.example" autocomplete="off"></label>
+<p><a class="button secondary" href="{{ tutorial_url('outside.cloudflare_token') }}" target="_blank" rel="noopener">API 令牌 · 查看教程</a></p><label>自动方式：API 令牌<input type="password" name="api_token" autocomplete="new-password" placeholder="首次粘贴；保存后可留空"></label>
+<p>权限：账户 Cloudflare Tunnel 编辑、Account Settings 读取；目标区域 DNS 编辑、区域读取。仅授权目标账户与域名。</p>
+<p><a class="button secondary" href="{{ tutorial_url('outside.manual_token') }}" target="_blank" rel="noopener">手动令牌 · 查看教程</a></p><label>手动方式：隧道运行令牌<input type="password" name="tunnel_token" autocomplete="new-password" placeholder="只填令牌，别粘贴整条安装命令"></label>
+<p>手动隧道的公共主机名须指向 <code>{{ outside_origin }}</code>。不要运行 tunnel login。</p>
+<p><a class="button secondary" href="{{ tutorial_url('outside.tailscale') }}" target="_blank" rel="noopener">Tailscale · 查看教程</a></p><p>Tailscale：{{ outside_ts.message }}{% if outside_ts.addresses %}，本机地址：{{ outside_ts.addresses | join('、') }}{% endif %}。本应用只读取状态，不改变其配置。HTTP 上传用文件选择控件拍照。</p>
+<button class="button secondary">保存并开启所选方式</button></form>
+<p>当前：{{ '已开启' if outside_config.enabled else '已关闭' }} · cloudflared / 监听：{{ '运行中' if outside_running else '未运行' }}</p>
+{% if outside_service_message %}<p class="alert notice" role="status">{{ outside_service_message }}</p>{% endif %}
+{% if outside_config.last_check %}<p>最近连通检查：{{ outside_config.last_check }}（{{ outside_config.check_at }}）</p>{% endif %}
+{% if outside_config.enabled %}
+{% for address in outside_urls %}<p><a href="{{ address }}">{{ address }}</a></p><img src="{{ url_for('outside_qr', index=loop.index0) }}" width="200" height="200" alt="外网配对网址二维码">{% endfor %}
+<p>扫描后，先输入一次性配对码，再用家人账号登录。Mac 须开机并保持唤醒。Cloudflare 是出站连接，无需防火墙放行。</p>
+<form method="post" action="{{ url_for('outside_settings') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="invite"><label>设备名称<input name="label" required maxlength="40" placeholder="家人甲的手机"></label><button class="button secondary">生成外网一次性配对码</button></form>
+{% if outside_config.method != 'tailscale' %}<form method="post" action="{{ url_for('outside_settings') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button name="action" value="check" class="button secondary">检查公网连接</button></form>{% endif %}
+{% endif %}
+{% if outside_invite %}<p class="alert notice">配对码：<strong>{{ outside_invite }}</strong>。30 分钟内有效，只能使用一次。</p>{% endif %}
+<form method="post" action="{{ url_for('outside_settings') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="disable">{% if outside_config.method == 'cloudflare' and outside_config.metadata %}<label class="checkbox"><input type="checkbox" name="delete_cloud" value="1">同时删除应用建立的 Cloudflare 隧道和 DNS 记录</label>{% endif %}<button class="button secondary">关闭外网访问</button></form>
+{% for device in outside_devices %}<form method="post" action="{{ url_for('outside_settings') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="device_id" value="{{ device.id }}"><button class="button secondary" name="action" value="revoke">撤销 {{ device.label }}（{{ '已配对' if device.paired else '待配对' }}）</button></form>{% endfor %}
+{% endif %}</section>

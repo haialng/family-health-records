@@ -1,0 +1,131 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon %}
+{% block title %}家庭管理 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}
+<link rel="stylesheet" href="{{ url_for('static', filename='family-admin.css', v=ui_version) }}">
+<script defer src="{{ url_for('static', filename='family-admin.js', v=ui_version) }}"></script>
+{% endblock %}
+{% block content %}
+<div class="family-admin">
+  <a class="text-link back" href="{{ url_for('family') }}">‹ 返回家庭成员</a>
+  <header class="page-head"><div><h1>家庭管理</h1><p>当前由 {{ g.user.name }} 管理家人的设备和登录账号。</p></div></header>
+  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+
+  <section class="panel admin-section" aria-labelledby="admin-device-title">
+    <div class="section-head"><h2 id="admin-device-title">设备授权</h2><a class="button secondary" href="{{ tutorial_url('phone.lan') }}" target="_blank" rel="noopener">查看教程</a></div>
+    <p class="admin-description">给新手机生成配对码，家人在设备授权页面输入后，再使用自己的账号登录。</p>
+
+    {% if invite_code %}
+    <div class="admin-invite" aria-labelledby="admin-invite-title">
+      <h3 id="admin-invite-title">{{ invite_label }}的配对码</h3>
+      <div class="admin-code-row">
+        <label class="admin-code-field">配对码<input id="device-invite-code" value="{{ invite_code }}" readonly autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <button type="button" class="button primary" id="copy-invite-code" hidden>复制配对码</button>
+      </div>
+      <p class="admin-code-help">配对码 30 分钟内有效，仅可使用一次。</p>
+      <p id="invite-copy-status" class="admin-copy-status" role="status" aria-live="polite" aria-atomic="true">也可以长按配对码，手动全选复制。</p>
+    </div>
+    {% endif %}
+
+    {% if can_manage_devices %}
+    <form method="post" action="{{ url_for('family_admin') }}" class="admin-invite-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="invite">
+      <label>设备名称<input name="label" maxlength="40" required placeholder="例如 妈妈的手机" autocomplete="off"></label>
+      <button class="button primary" type="submit">生成配对码</button>
+    </form>
+    {% else %}
+    <p class="admin-device-notice">生成配对码和撤销设备授权，请从 HTTPS 入口打开此页，或在管理电脑上操作。</p>
+    {% endif %}
+
+    {% if devices %}
+    <p class="admin-timezone">有效期按北京时间显示。</p>
+    <ul class="admin-device-list">
+      {% for device in devices %}
+      <li>
+        <div class="admin-device-info">
+          <div class="admin-device-title"><strong>{{ device.label }}</strong>{% if device.is_current %}<span class="status done">当前设备</span>{% endif %}</div>
+          <p>{{ '已配对' if device.paired else '待配对' }} · 有效至 {{ device.expiry }}</p>
+        </div>
+        {% if can_manage_devices and not device.is_current %}
+        <details class="admin-revoke">
+          <summary>撤销</summary>
+          <form method="post" action="{{ url_for('family_admin') }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="action" value="revoke">
+            <input type="hidden" name="device_id" value="{{ device.id }}">
+            <p>{{ device.label }}将需要重新配对才能访问。</p>
+            <button type="submit" class="button danger">确认撤销</button>
+          </form>
+        </details>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% elif can_manage_devices %}
+    <p class="admin-empty">暂无设备授权记录。</p>
+    {% endif %}
+  </section>
+
+  <section class="panel admin-section" aria-labelledby="admin-account-title">
+    <div class="section-head"><h2 id="admin-account-title">家人资料与账号</h2><a class="button secondary" href="{{ tutorial_url('family.accounts') }}" target="_blank" rel="noopener">查看教程</a></div>
+    <ul class="admin-account-list">
+      {% for person in people %}
+      <li>
+        <span class="avatar" aria-hidden="true">{{ person.name[0] }}</span>
+        <div class="admin-account-person"><strong>{{ person.name }}</strong><small>{{ person.username or '尚未开通账号，可由家人代传资料' }}</small></div>
+        {% if person.id == g.user.member_id %}<span class="status done">当前登录</span>{% elif person.admin %}<span class="status done">管理员</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+    <details class="admin-account-edit"{% if rename_member is not none %} open{% endif %}>
+      <summary>修改姓名或称呼</summary>
+      <form method="post" action="{{ url_for('family_admin') }}" class="stack" id="admin-rename-member">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="rename_member">
+        <label>选择家人
+          <select name="member" required>
+            {% for person in people %}
+            <option value="{{ person.id }}"{% if person.id|string == rename_member or (rename_member is none and person.id == g.user.member_id) %} selected{% endif %}>{{ person.name }}{{ '（当前登录）' if person.id == g.user.member_id else '' }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>新姓名或称呼<input name="name" required maxlength="32"></label>
+        <button class="button primary" type="submit">保存姓名或称呼</button>
+      </form>
+    </details>
+
+    {% set unregistered = people|selectattr('username', 'none')|list %}
+    {% if unregistered %}
+    <details class="admin-account-edit"{% if not people|selectattr('username')|list %} open{% endif %}>
+      <summary>为家人开通账号</summary>
+      <form method="post" action="{{ url_for('family_admin') }}" class="stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="account">
+        <label>开通给<select name="member" required>{% for person in unregistered %}<option value="{{ person.id }}">{{ person.name }}</option>{% endfor %}</select></label>
+        <label>登录名<input name="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" autocomplete="off" autocapitalize="none" spellcheck="false"><small>3–32 位英文字母、数字、点、短横线或下划线。</small></label>
+        <label>设置密码<input name="password" type="password" required minlength="10" maxlength="128" autocomplete="new-password"><small>10–128 位。</small></label>
+        <button class="button primary" type="submit">开通账号</button>
+      </form>
+    </details>
+    {% endif %}
+
+    {% set registered = people|selectattr('username')|list %}
+    {% if registered %}
+    <details class="admin-account-edit">
+      <summary>修改登录名或密码</summary>
+      <form method="post" action="{{ url_for('family_admin') }}" class="stack" id="admin-update-account">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="action" value="reset">
+        <label>修改哪个账号<select name="member" required>{% for person in registered %}<option value="{{ person.id }}">{{ person.name }} · {{ person.username }}{{ '（当前登录）' if person.id == g.user.member_id else '' }}</option>{% endfor %}</select></label>
+        <label>新登录名<input name="username" minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\-]{3,32}" autocomplete="off" autocapitalize="none" spellcheck="false"><small>留空保留原登录名。</small></label>
+        <label>新密码<input name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password"><small>留空保留原密码，填写时需 10–128 位。</small></label>
+        <p class="admin-session-note">至少修改一项。更新后，这个账号原有的登录会话会退出，需要重新登录。修改当前账号后，您也会回到登录页。</p>
+        <button class="button primary" type="submit">保存账号修改</button>
+      </form>
+    </details>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

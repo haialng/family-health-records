@@ -1,0 +1,18 @@
+.batch-description { margin: 0 0 8px; font-size: 14px; }
+.batch-documents { display: grid; gap: 12px; }
+.batch-document { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); }
+.batch-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.batch-heading p { font-size: 13px; margin-top: 3px; }
+.batch-heading .button { flex: 0 0 auto; min-height: 44px; }
+.batch-visit { color: var(--teal); }
+.batch-edit { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 4px; }
+.batch-edit summary { min-height: 44px; }
+.batch-edit-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-bottom: 12px; }
+.batch-pages { display: grid; gap: 8px; }
+.batch-page { display: grid; align-items: center; grid-template-columns: 44px minmax(0,1fr); gap: 8px; }
+.batch-page img { display: block; object-fit: contain; border: 1px solid var(--line); border-radius: 4px; }
+.batch-filename { overflow-wrap: anywhere; font-size: 13px; }
+.batch-count { margin-top: 10px; font-size: 13px; }
+@media (max-width: 390px) {
+  .batch-edit-fields { grid-template-columns: minmax(0,1fr); }
+}

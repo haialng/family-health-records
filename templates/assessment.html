@@ -1,0 +1,227 @@
+{% extends 'base.html' %}
+{% from 'parts.html' import icon %}
+{% block title %}{{ person.name }}的健康评估 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='assessment.css', v=ui_version) }}">{% endblock %}
+{% macro reminder_form(doc) %}
+<form method="post" class="followup-form" action="{{ url_for('set_followup_reminder', member_id=person.id, doc_id=doc.id) }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="version" value="{{ doc.updated_at }}">
+  <label>复查日期<input type="date" name="date" min="{{ today }}" value="{{ doc.due_date if not doc.overdue else '' }}" required></label>
+  <label>提醒日期<input type="date" name="reminder_date" min="{{ today }}" value="{{ doc.reminder_at[:10] if doc.reminder_at else (doc.due_date if not doc.overdue else '') }}" required></label>
+  <label>提醒时间<input type="time" name="time" value="{{ doc.reminder_at[11:] if doc.reminder_at else doc.reminder_time }}" required></label>
+  <button type="submit" class="button primary">{{ '保存提醒' if doc.reminder_at else '确认并设提醒' }}</button>
+</form>
+{% endmacro %}
+{% block content %}
+<div class="assessment-page">
+  <a class="text-link back" href="{{ url_for('archive', member=person.id) }}">‹ 返回{{ person.name }}的档案</a>
+  <header class="page-head assessment-head">
+    <div>
+      <h1>健康评估</h1>
+      <p>{{ person.name }} · 已归档资料</p>
+    </div>
+    <a class="button primary" href="{{ url_for('care_summary', member_id=person.id) }}">{{ icon('file') }} 就诊汇总</a>
+  </header>
+
+  <section class="panel assessment-metrics" aria-labelledby="assessment-metrics">
+    <div class="section-head"><h2 id="assessment-metrics">指标对比</h2></div>
+    {% if comparisons %}
+    <ul class="measurement-list">
+      {% for item in comparisons %}
+      <li>
+        <h3>{{ item.name }} <small>{{ item.unit }}</small></h3>
+        <div class="measurement-values">
+          {% for day, readings in item.dates %}
+          <div>
+            <p class="muted">{{ '本次' if loop.first else '上次' }} · <time datetime="{{ day }}">{{ day }}</time></p>
+            {% for reading in readings %}
+            <a class="measurement-link text-link" href="{{ url_for('detail', doc_id=reading.doc_id, _anchor='original-report') }}"
+               aria-label="查看{{ day }}的{{ item.name }}，{{ reading.value }} {{ item.unit }}原报告">{{ reading.value }}</a>
+            {% endfor %}
+            {% if readings|length > 1 %}<small>同日结果不同，请查看原报告</small>{% endif %}
+          </div>
+          {% endfor %}
+          {% if item.dates|length == 1 %}<div><p class="muted">还没有上次同单位结果</p></div>{% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="assessment-empty">核对检查报告里的指标后，这里会显示结果。相同项目和单位的结果可按日期对比。</p>
+    {% endif %}
+    {% if measurement_candidates %}
+    <details class="measurement-candidates"{% if not comparisons %} open{% endif %}>
+      <summary>{{ measurement_candidates|length }} 份原报告有指标待核对</summary>
+      <ul>
+        {% for doc in measurement_candidates %}
+        <li><a class="text-link" href="{{ url_for('detail', doc_id=doc.id, edit=1, _anchor='report-metrics') }}">{{ doc.doc_date or '日期待补充' }} · {{ doc.title or doc.hospital or types[doc.kind] }} · 核对指标</a></li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </section>
+
+  {% if missing or pending or needs_details %}
+  <aside class="assessment-notice" aria-labelledby="assessment-missing">
+    <div class="doc-icon kind-review">{{ icon('file') }}</div>
+    <div>
+      <h2 id="assessment-missing">资料待补充</h2>
+      {% if missing %}
+      <ul class="missing-list">{% for item in missing %}<li>{{ item }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if pending %}<p><a class="text-link" href="{{ url_for('archive', member=person.id, state='pending') }}">{{ pending }} 份资料待核对</a></p>{% endif %}
+      {% if needs_details %}<p><a class="text-link" href="{{ url_for('archive', member=person.id, state='confirmed') }}">{{ needs_details }} 份归档资料可补充检查、诊断或处理记录</a></p>{% endif %}
+    </div>
+    <div class="assessment-actions">
+      <a class="button secondary" href="{{ url_for('upload', member=person.id) }}">{{ icon('plus') }} 补传资料</a>
+    </div>
+  </aside>
+  {% endif %}
+
+
+  <div class="assessment-grid">
+    <section class="panel assessment-changes" aria-labelledby="assessment-changes">
+      <div class="section-head"><h2 id="assessment-changes">最近变化</h2></div>
+      {% if changes %}
+      <ul class="assessment-list">
+        {% for doc in changes %}
+        <li>
+          <div class="assessment-card-head">
+            <h3>{{ doc.title or types[doc.kind] }}</h3>
+            <span class="assessment-record-date">{{ doc.doc_date or '日期待补充' }}</span>
+          </div>
+          {% if doc.hospital or doc.department %}<p class="assessment-meta">{{ [doc.hospital, doc.department]|select|join(' · ') }}</p>{% endif %}
+          <dl class="clinical-fields">
+            {% for label, value in [('检查', doc.exams), ('检查结果', doc.findings), ('异常结果', doc.abnormal_findings), ('诊断', doc.diagnosis), ('处理', doc.treatment)] if value %}
+            <div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>
+            {% endfor %}
+          </dl>
+          <a class="text-link assessment-source" href="{{ url_for('detail', doc_id=doc.id) }}" aria-label="查看{{ doc.doc_date or '' }}{{ doc.title or types[doc.kind] }}的原资料">{{ icon('file') }} 查看原资料</a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% elif clinical_count %}
+      <p class="assessment-empty">打开已归档的资料，补填并确认检查、结果、诊断或处理后，这里就会显示最近的记录。</p>
+      {% else %}
+      <p class="assessment-empty">上传并确认病历、检查报告或处方后，这里会显示最近的记录。</p>
+      {% endif %}
+    </section>
+
+    <section class="panel assessment-followups" id="followups" aria-labelledby="assessment-followups">
+      <div class="section-head"><h2 id="assessment-followups">复查提醒与待跟进</h2></div>
+      {% if followups %}
+      <ul class="assessment-list">
+        {% for doc in followups %}
+        <li>
+          <div class="assessment-card-head">
+            <h3>{{ doc.due_date or '日期待确认' }}</h3>
+            {% if doc.followup_done %}<span class="status done">已完成</span>{% elif doc.overdue %}<span class="status waiting">已到期</span>{% elif doc.reminder_at %}<span class="status done">已登记提醒</span>{% elif doc.due_date == today %}<span class="status waiting">今天跟进</span>{% else %}<span class="status waiting">待跟进</span>{% endif %}
+          </div>
+          <p class="clinical-text">{{ doc.followup or (doc.suggestion.quote if doc.suggestion else doc.excerpt) or '原资料已记录随访日期，具体事项待核对。' }}</p>
+          {% if doc.suggestion and doc.suggestion.relative and doc.suggestion.date == doc.due_date and not doc.reminder_at and not doc.followup_done %}
+          <p class="muted">按资料日期 {{ doc.doc_date }} 推算，请核对医嘱。</p>
+          {% endif %}
+          <div class="assessment-actions">
+            <a class="text-link assessment-source" href="{{ url_for('detail', doc_id=doc.id, _anchor='original-report') }}">查看原资料</a>
+            {% if doc.followup or doc.followup_date %}
+            <form method="post" action="{{ url_for('set_followup', member_id=person.id, doc_id=doc.id) }}">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="version" value="{{ doc.updated_at }}">
+              <button type="submit" name="done" value="{{ '0' if doc.followup_done else '1' }}" class="button secondary">{{ '恢复待跟进' if doc.followup_done else '标为已完成' }}</button>
+            </form>
+            {% endif %}
+          </div>
+          {% if not doc.followup_done %}
+            {% if doc.reminder_at %}
+            <p class="reminder-scheduled">提醒时间 {{ doc.reminder_at|replace('T', ' ') }}（北京时间）</p>
+            {% if not doc.overdue %}
+            <a class="text-link assessment-source" href="{{ url_for('followup_calendar', member_id=person.id, doc_id=doc.id) }}">下载日历提醒</a>
+            {% endif %}
+            <details class="reminder-edit">
+              <summary>修改或取消提醒</summary>
+              {{ reminder_form(doc) }}
+              <form method="post" action="{{ url_for('set_followup_reminder', member_id=person.id, doc_id=doc.id) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="version" value="{{ doc.updated_at }}">
+                <button type="submit" name="action" value="cancel" class="button secondary">取消提醒</button>
+              </form>
+            </details>
+            {% else %}
+              {{ reminder_form(doc) }}
+            {% endif %}
+          {% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      <p class="followup-calendar-help">下载并导入手机日历后，才能在网页关闭时收到通知。改期或取消后，请同步修改已导入的日历事项。</p>
+      {% else %}
+      <p class="assessment-empty">暂无已确认的复查或随访安排。可以在对应的病历或报告中补填医嘱和日期。</p>
+      {% endif %}
+    </section>
+
+    <section class="panel assessment-questions" id="questions" aria-labelledby="assessment-questions">
+      <div class="section-head"><h2 id="assessment-questions">下次就诊要问</h2></div>
+      {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+      {% if questions %}
+      <ul class="assessment-list assessment-question-list">
+        {% for item in questions %}
+        <li>
+          <p class="clinical-text">{{ item.body }}</p>
+          <div class="assessment-actions">
+            {% if item.source_id %}<a class="text-link assessment-source" href="{{ url_for('detail', doc_id=item.source_id) }}">查看原资料</a>{% endif %}
+            <details class="question-remove">
+              <summary>移除问题</summary>
+              <form method="post" action="{{ url_for('remove_assessment_question', member_id=person.id, question_id=item.id) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button type="submit" class="button danger">确认移除</button>
+              </form>
+            </details>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="assessment-empty">还没有保存的问题。</p>
+      {% endif %}
+
+      {% if suggested_questions %}
+      <div class="assessment-question-suggestions">
+        <h3>可带去问医生</h3>
+        <ul class="assessment-list">
+          {% for item in suggested_questions %}
+          <li>
+            <p class="clinical-text">{{ item.text }}</p>
+            <div class="assessment-actions">
+              <a class="text-link assessment-source" href="{{ url_for('detail', doc_id=item.doc_id) }}">查看原资料</a>
+              <form method="post" action="{{ url_for('assessment_question', member_id=person.id) }}">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="body" value="{{ item.text }}">
+                <input type="hidden" name="source_id" value="{{ item.doc_id }}">
+                <button type="submit" class="button secondary">保存问题</button>
+              </form>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+
+      <form method="post" class="stack assessment-question-form" action="{{ url_for('assessment_question', member_id=person.id) }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>添加想问医生的问题<textarea name="body" rows="2" maxlength="300" required>{{ question_body|default('', true) }}</textarea></label>
+        {% if source_docs %}
+        <label>关联原资料（可选）
+          <select name="source_id">
+            <option value="">选择相关资料</option>
+            {% for doc in source_docs %}
+            <option value="{{ doc.id }}" {% if question_source|string == doc.id|string %}selected{% endif %}>{{ doc.doc_date or '日期待补充' }} · {{ doc.title or ((doc.hospital ~ ' · ') if doc.hospital else '') ~ types[doc.kind] }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        {% endif %}
+        <button type="submit" class="button primary">{{ icon('plus') }} 添加问题</button>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}

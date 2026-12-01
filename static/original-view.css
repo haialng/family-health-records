@@ -1,0 +1,323 @@
+.main .record-view {
+  min-width: 0;
+  padding-bottom: 8px;
+}
+
+.record-view .back {
+  color: var(--teal-dark, #1c5588);
+  font-size: 14px;
+  min-height: 36px;
+}
+
+.record-view .page-head {
+  margin-bottom: 20px;
+  align-items: center;
+}
+
+.record-view .page-head h1 {
+  font-size: 25px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.record-view .page-head p {
+  color: var(--muted);
+  font-size: 13px;
+  margin-top: 5px;
+}
+
+.record-view .page-actions {
+  gap: 8px;
+}
+
+.record-view .page-actions .button {
+  font-size: 13px;
+  min-height: 38px;
+  font-weight: 500;
+}
+
+.main .record-view:not(.record-edit) .detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(270px, .49fr);
+  align-items: start;
+  gap: 28px;
+}
+
+.main .record-view .photo-panel {
+  min-width: 0;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.record-view .photo-reference > summary {
+  font-size: 13px;
+  min-height: 38px;
+  color: var(--muted);
+  padding: 0 1px 9px;
+  font-weight: 400;
+}
+
+.record-view .photo-reference > summary svg {
+  width: 17px;
+  height: 17px;
+}
+
+.record-view .photo-pages {
+  border: 0;
+  padding-top: 0;
+}
+
+.record-view .photo-pages figure {
+  margin: 0;
+  padding: 18px;
+  background: #f0f0ed;
+  border-radius: 3px;
+  scroll-margin-top: 88px;
+}
+
+.record-view .photo-pages figure + figure {
+  margin-top: 14px;
+}
+
+.main .record-view .photo-pages figure > a {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 180px;
+}
+
+.main .record-view .photo-panel img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: min(76vh, 850px);
+  object-fit: contain;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 1px 4px #18181b16, 0 8px 24px #18181b0d;
+}
+
+.record-view .photo-pages figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  align-items: center;
+  margin: 12px 0 -3px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.record-view .photo-pages figcaption .text-link {
+  min-height: 32px;
+  font-size: 12px;
+}
+
+.record-view .photo-pages figcaption small {
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.main .record-view:not(.record-edit) .document-fields {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.record-meta > summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  margin-bottom: 14px;
+  font-size: 14px;
+  color: var(--muted);
+  list-style: none;
+  font-weight: 500;
+}
+
+.record-meta > summary::-webkit-details-marker {
+  display: none;
+}
+
+.record-meta-chevron {
+  display: none;
+}
+
+.record-meta .section-head {
+  margin-bottom: 10px;
+}
+
+.record-meta .section-head h2,
+.record-meta h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.record-meta .info-list > div {
+  padding-block: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.record-meta .info-list dt {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.record-meta .info-list dd {
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.record-meta .clinical-readout {
+  margin-top: 24px;
+}
+
+.record-view .original-ocr {
+  margin-top: 20px;
+  font-size: 13px;
+}
+
+.record-view .original-ocr > summary {
+  min-height: 40px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.record-view .remove {
+  margin-top: 24px;
+  font-size: 13px;
+}
+
+.record-view .photo-dialog {
+  width: min(1180px, calc(100vw - 24px));
+  border-radius: 9px;
+  padding: 14px;
+}
+
+.record-view .photo-dialog::backdrop {
+  background: #18181b70;
+}
+
+.record-view .photo-dialog-scroll {
+  background: #f0f0ed;
+  border-radius: 3px;
+  padding: 12px;
+}
+
+.record-view .photo-dialog-head h2 {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+@media (min-width: 861px) {
+  .record-view:not(.record-edit) .photo-panel {
+    position: sticky;
+    top: 84px;
+  }
+
+  .record-meta > summary {
+    pointer-events: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .main .record-view:not(.record-edit) .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 15px;
+  }
+
+  .record-view .page-head {
+    align-items: start;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .record-view .page-head h1 {
+    font-size: 22px;
+  }
+
+  .record-view .photo-pages figure {
+    padding: 12px;
+  }
+
+  .main .record-view:not(.record-edit) .photo-panel img {
+    max-height: max(390px, calc(100svh - 260px));
+  }
+
+  .record-meta > summary {
+    border-top: 1px solid var(--line);
+    min-height: 53px;
+    color: var(--ink);
+    font-size: 15px;
+    margin-bottom: 0;
+  }
+
+  .record-meta[open] > summary {
+    margin-bottom: 12px;
+  }
+
+  .record-meta-chevron {
+    display: block;
+    color: var(--muted);
+  }
+
+  .record-meta-chevron svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .record-meta[open] .record-meta-chevron {
+    transform: rotate(90deg);
+  }
+
+  .main .record-view.record-edit .photo-panel {
+    padding: 0 12px;
+    background: #fbfbfa;
+  }
+
+  .main .record-edit .photo-pages figure {
+    padding: 8px;
+  }
+
+  .main .record-edit .photo-panel img {
+    max-height: 168px;
+  }
+
+  .record-view .photo-dialog {
+    padding: 10px;
+    width: calc(100vw - 12px);
+  }
+
+  .record-view .photo-dialog-head {
+    gap: 6px;
+  }
+
+  .record-view .photo-dialog-head .button {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+}
+
+@media print {
+  .main .record-view:not(.record-edit) .detail-grid {
+    display: block;
+  }
+
+  .record-view .photo-panel {
+    position: static;
+  }
+
+  .record-view .photo-pages figure {
+    break-inside: avoid;
+    background: transparent;
+  }
+}

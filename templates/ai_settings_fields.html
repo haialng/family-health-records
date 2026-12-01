@@ -1,0 +1,19 @@
+<label>AI 整理方式
+  <select name="provider" id="ai-provider">
+    {% for item in providers %}<option value="{{ item.id }}"{% if ai_config.provider == item.id %} selected{% endif %}{% if not item.path and item.id in ['codex','antigravity','codebuddy'] %} disabled{% endif %}>{{ item.label }}{% if not item.available and item.id in ['codex','antigravity','codebuddy'] %}（不可用{% if item.reason %}：{{ item.reason }}{% endif %}）{% endif %}</option>{% endfor %}
+  </select>
+</label>
+<details><summary>各 AI 方式的设置教程</summary><div class="actions">
+{% for key,label in [('codex','Codex 登录'),('antigravity','Antigravity'),('codebuddy','WorkBuddy / CodeBuddy'),('deepseek','DeepSeek 密钥'),('kimi','Kimi 密钥'),('custom','自定义接口'),('ollama','Ollama 安装'),('lmstudio','LM Studio')] %}<a class="button secondary" href="{{ tutorial_url('ai.' + key) }}" target="_blank" rel="noopener">{{ label }} · 查看教程</a>{% endfor %}
+</div></details>
+<div class="alert notice">
+  Codex、Antigravity、WorkBuddy 是装在本机的客户端，但它们会把过滤后的文字发给 OpenAI／Google／腾讯的服务器；只有 Ollama、LM Studio 是完全在本机运行的。
+  <p>API 接口也会将过滤后的文字发送到所选服务商。过滤会移除常见身份信息，但无法保证 OCR 中所有隐私都被识别；请先核对原件与结果。</p>
+</div>
+<label class="checkbox"><input type="checkbox" name="consent" value="1"{% if ai_config.consent %} checked{% endif %}>我理解上述数据去向，同意使用所选云端 AI 整理过滤后的文字</label>
+<label>接口地址（可选）<input name="base_url" type="url" value="{{ ai_config.base_url or '' }}" placeholder="使用所选服务的默认地址" autocomplete="off"><small>云端接口使用 HTTPS；本机模型只接受本机地址。</small></label>
+<label>模型名称（可选）<input name="model" value="{{ ai_config.model or '' }}" maxlength="150" placeholder="使用所选服务的默认模型" autocomplete="off"></label>
+<label>API 密钥<input name="api_key" type="password" value="" autocomplete="new-password" maxlength="1024"><small>仅 API 接口需要。密钥只保存到 macOS 钥匙串，不写入档案数据库。{% if key_saved %} 已有保存的密钥；留空可继续使用。{% endif %}</small></label>
+{% if key_saved %}<label class="checkbox"><input type="checkbox" name="delete_key" value="1">删除当前接口已保存的密钥</label>{% endif %}
+<details><summary>本机客户端检测结果</summary><ul>{% for item in providers if item.id in ['codex','antigravity','codebuddy'] %}<li>{{ item.label }}：{{ '已检测到' if item.available else '不可用' }}{% if item.reason %}：{{ item.reason }}{% endif %}{% if item.id == 'codebuddy' %}；客户端调用未实测{% endif %}</li>{% endfor %}</ul></details>
+{% if test_result %}<div class="alert {{ 'success' if test_result.ok else 'error' }}" role="status">{{ test_result.message }}</div>{% endif %}

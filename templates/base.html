@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#fbfbfa">
+  <meta name="apple-mobile-web-app-title" content="{{ app_brand.app_name }}">
+  <title>{% block title %}{{ app_brand.app_name }}{% endblock %}</title>
+  <link rel="manifest" href="{{ url_for('brand_manifest') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='app-icon-192.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css', v=ui_version) }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='antigravity.css', v=ui_version) }}">
+  {% block page_styles %}{% endblock %}
+  <script defer src="{{ url_for('static', filename='app.js', v=ui_version) }}"></script>
+  <script defer src="{{ url_for('static', filename='settings.js', v=ui_version) }}"></script>
+</head>
+{% from 'parts.html' import icon %}
+<body{% if editing %} class="review-screen"{% endif %}>
+{% if g.user %}
+{% set active_member = navigation_person.id if navigation_person else '' %}
+{% set assessment_href = url_for('assessment', member_id=active_member) if active_member else url_for('family', _anchor='family-profiles') %}
+{% set summary_href = url_for('care_summary', member_id=active_member) if active_member else url_for('family', _anchor='family-profiles') %}
+{% set navigation = [
+  ('album', '相册', 'image', url_for('archive', member=active_member)),
+  ('assessment', '健康评估', 'pulse', assessment_href),
+  ('summary', '就诊汇总', 'table', summary_href),
+  ('cost', '费用', 'receipt', url_for('expenses', member=active_member)),
+  ('insurance', '保险', 'shield', url_for('insurance_home', member=active_member))
+] %}
+{% set active_tab = 'insurance' if request.endpoint in ['insurance_home', 'insurance_detail'] else 'assessment' if request.endpoint == 'assessment' else 'summary' if request.endpoint == 'care_summary' else 'cost' if nav == 'expenses' else 'album' if nav in ['archive', 'home'] and request.endpoint not in ['assessment', 'care_summary'] else '' %}
+<header class="site-header">
+  <div class="site-header-inner">
+    <form method="get" action="{{ url_for('insurance_home' if active_tab == 'insurance' else 'archive') }}" class="profile-switch" data-auto-submit>
+      <span class="profile-initial" aria-hidden="true">{{ navigation_person.name[0] if navigation_person else '家' }}</span>
+      <label class="sr-only" for="navigation-member">选择家人的档案</label>
+      <select id="navigation-member" name="member">
+        <option value=""{% if not navigation_person %} selected{% endif %}>全家</option>
+        {% for person in navigation_people %}<option value="{{ person.id }}"{% if person.id == active_member %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
+      </select>
+      <button class="icon-button" type="submit" data-filter-submit aria-label="查看选中家人的档案">{{ icon('right') }}</button>
+    </form>
+    <nav class="desktop-navigation" aria-label="主导航">
+      {% for key, label, glyph, href in navigation %}
+      <a href="{{ href }}"{% if active_tab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+    </nav>
+    <div class="header-actions">
+      {% if g.user.admin %}<a class="text-link" href="{{ url_for('settings_center') }}">设置中心</a>{% endif %}
+      <a class="icon-button" href="{{ url_for('family') }}" aria-label="家人与账号" title="家人与账号">{{ icon('users') }}</a>
+      <a class="button primary header-upload" href="{{ url_for('upload', member=active_member or none, type='policy' if active_tab == 'insurance' else none) }}">{{ icon('camera') }}<span>拍照上传</span></a>
+    </div>
+  </div>
+</header>
+<main class="main" id="main">
+{% else %}
+<main class="auth-shell" id="main">
+{% endif %}
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+  <div class="alert {{ category }}" role="status">{{ message }}</div>
+  {% endfor %}
+  {% block content %}{% endblock %}
+</main>
+{% if g.user %}
+<nav class="mobile-navigation" aria-label="手机导航">
+  {% for key, label, glyph, href in navigation %}
+  <a href="{{ href }}"{% if active_tab == key %} aria-current="page"{% endif %}>{{ icon(glyph) }}<span>{{ label }}</span></a>
+  {% endfor %}
+</nav>
+{% endif %}
+</body>
+</html>

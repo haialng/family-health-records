@@ -1,0 +1,77 @@
+{% extends 'base.html' %}
+{% block title %}核对资料分组 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='upload-review.css', v=ui_version) }}">{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>核对资料分组</h1>
+    <p>{{ rows[0].member }} · {{ rows|length }} 份资料{% if visits %} · {{ visits|length }} 个就诊组{% endif %}</p>
+  </div>
+  <a class="button secondary" href="{{ url_for('archive', member=rows[0].member_id) }}">返回相册</a>
+</header>
+{% if can_edit %}
+<p class="muted batch-description">同一家人、同医院同科室，当天或相邻一天的资料可以关联为一组。病历、报告、处方和缴费单分别核对。要合并或拆分，选择每页应归入哪一份。</p>
+<form method="post" class="stack">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="version" value="{{ version }}">
+{% else %}
+<p class="muted batch-description">资料已开始归档，仍可打开每份原件核对。</p>
+{% endif %}
+<div class="batch-documents">
+  {% for row in rows %}
+  <section class="batch-document">
+    <div class="batch-heading">
+      <div>
+        <h2>第 {{ loop.index }} 份 · {{ upload_types[row.kind] }}</h2>
+        <p class="muted">{{ ([row.hospital, row.doc_date]|select|join(' · ')) or ('待确认保单信息' if row.kind == 'policy' else '医院或日期待核对') }}</p>
+        {% if row.visit_key %}<p class="batch-visit">就诊组 {{ visits.index(row.visit_key) + 1 }}</p>{% endif %}
+      </div>
+      <a class="button secondary" href="{{ url_for('insurance_detail' if row.kind == 'policy' else 'detail', doc_id=row.id) }}">{{ '查看资料' if row.confirmed_at else '核对这份' }}</a>
+    </div>
+    {% if row.group_review and not row.confirmed_at %}<p class="alert notice">{{ row.group_review }}</p>{% endif %}
+    {% if can_edit %}
+    <details class="batch-edit">
+      <summary>调整分组和页码</summary>
+      <div class="batch-edit-fields">
+        <label>资料类型<select name="kind_{{ row.id }}">
+          {% for key, label in upload_types.items() %}<option value="{{ key }}"{% if key == row.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select></label>
+        {% if row.kind != 'policy' %}
+        <label>就诊关联<select name="visit_{{ row.id }}">
+          <option value="">暂不关联</option>
+          {% for key in visits %}<option value="{{ key }}"{% if key == row.visit_key %} selected{% endif %}>就诊组 {{ loop.index }}</option>{% endfor %}
+          <option value="new">建立本次上传的新就诊组</option>
+        </select></label>
+        {% endif %}
+      </div>
+      <ul class="batch-pages">
+        {% for photo in pages[row.id] %}
+        <li class="batch-page">
+          <a href="{{ url_for('photo', photo_id=photo.id) }}" target="_blank" rel="noopener">
+            <img src="{{ url_for('photo', photo_id=photo.id, thumbnail=1) }}" loading="lazy" width="44" height="55" alt="上传第 {{ photo.batch_position + 1 }} 页">
+          </a>
+          <div>
+            <p class="batch-filename">第 {{ photo.batch_position + 1 }} 页 · {{ photo.filename }}</p>
+            <label><span class="sr-only">第 {{ photo.batch_position + 1 }} 页归入</span>
+              <select name="page_{{ photo.id }}">
+                {% for target in rows %}<option value="{{ target.id }}"{% if target.id == row.id %} selected{% endif %}>第 {{ loop.index }} 份 · {{ upload_types[target.kind] }}</option>{% endfor %}
+                <option value="new">移到一份新资料</option>
+              </select>
+            </label>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+    </details>
+    {% else %}
+    <p class="batch-count">{{ pages[row.id]|length }} 页 · {{ '已归档' if row.confirmed_at else '待核对' }}</p>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% if can_edit %}
+  <p class="muted batch-description">选「移到一份新资料」的页面会一起归为新的一份。保存分组后再打开各份资料核对归档。</p>
+  <button class="button primary" type="submit">保存分组</button>
+</form>
+{% endif %}
+{% endblock %}
