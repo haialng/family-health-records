@@ -202,8 +202,11 @@ def load_ai_config(db):
         if not isinstance(config, dict):
             return {"provider": "off", "consent": False}
         normalized = ai_providers.normalize_config(config)
-        if normalized["provider"] in {"codex", "antigravity", "codebuddy", "deepseek", "kimi", "custom"} and not normalized["consent"]:
+        if normalized["provider"] in {"codex", "antigravity", "codebuddy", "claude", "deepseek", "kimi", "custom"} and not normalized["consent"]:
             return {"provider": "off", "consent": False}
+        from ai_providers.prompt_settings import load_note
+        location = db.execute('PRAGMA database_list').fetchone()[2]
+        normalized['supplement'] = load_note(Path(location).parent) if location else ''
         return normalized
     except (ValueError, TypeError):
         return {"provider": "off", "consent": False}
@@ -1010,15 +1013,16 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
             "consent": request.form.get("consent") == "1",
             "base_url": request.form.get("base_url", "").strip(),
             "model": request.form.get("model", "").strip(),
+            "supplement": request.form.get("supplement", ai_providers.prompt_settings.load_note(path.parent)),
         })
         scope = str(path.resolve()) + "|" + config["provider"] + "|" + config.get("base_url", "")
         config["keychain_account"] = "family-health-" + hashlib.sha256(scope.encode()).hexdigest()[:24] if config["provider"] in {"deepseek", "kimi", "custom"} else ""
-        if config["provider"] in {"codex", "antigravity", "codebuddy", "deepseek", "kimi", "custom"} and not config.get("consent"):
+        if config["provider"] in {"codex", "antigravity", "codebuddy", "claude", "deepseek", "kimi", "custom"} and not config.get("consent"):
             raise ValueError("请先勾选同意云端 AI 的数据去向，或选择关闭及本机模型。")
         return config
 
     def save_ai_config(db, config):
-        if config["provider"] in {"codex", "antigravity", "codebuddy"}:
+        if config["provider"] in {"codex", "antigravity", "codebuddy", "claude"}:
             detected = next((item for item in ai_providers.detect() if item["id"] == config["provider"]), None)
             if not detected or not detected["available"]:
                 raise ValueError((detected or {}).get("reason") or "客户端不可用；请先安装并登录。")
@@ -1031,18 +1035,23 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         elif request.form.get("delete_key") == "1":
             if not ai_providers.delete_key(config["keychain_account"]):
                 raise ValueError("钥匙串删除失败，请重试。")
+        ai_providers.prompt_settings.save_note(path.parent, config.get('supplement', ''))
         with db:
-            db.execute("INSERT OR REPLACE INTO settings VALUES ('ai_config',?)", (json.dumps(config),))
+            db.execute("INSERT OR REPLACE INTO settings VALUES ('ai_config',?)", (json.dumps({key: value for key, value in config.items() if key != 'supplement'}),))
         ai_providers.configure(config)
 
     def ai_page_context(db, *, initial=False):
         detected = ai_providers.detect()
         config = load_ai_config(db)
         if initial and not db.execute("SELECT 1 FROM settings WHERE key='ai_config'").fetchone():
-            first = next((item["id"] for item in detected if item["id"] in {"codex", "antigravity", "codebuddy"}
+            first = next((item["id"] for item in detected if item["id"] in {"codex", "antigravity", "codebuddy", "claude"}
                           and item["available"]), "off")
             config = {"provider": first, "consent": False}
-        return {"ai_config": config, "providers": detected,
+        from ai_providers.prompts import catalog, VERSION
+        from ai_providers.recommendations import RECOMMENDATIONS
+        config['supplement'] = ai_providers.prompt_settings.load_note(path.parent)
+        return {"ai_config": config, "providers": detected, "prompt_catalog": catalog(), "prompt_version": VERSION,
+                "ai_recommendations": RECOMMENDATIONS, "prompt_editable": not initial,
                 "key_saved": bool(config.get("keychain_account") and ai_providers.has_key(config["keychain_account"]))}
 
     @app.route("/setup/<step>", methods=["GET", "POST"])
@@ -1176,7 +1185,12 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         if request.method == "POST":
             try:
                 action = request.form.get("action", "save")
-                if action == "remote":
+                if action in {'note_save', 'note_reset'}:
+                    if not local_setup_request():
+                        abort(403)
+                    ai_providers.prompt_settings.save_note(path.parent, '' if action == 'note_reset' else request.form.get('supplement', ''))
+                    flash('已恢复默认整理指令，补充说明已清空。' if action == 'note_reset' else '补充说明已保存在这台 Mac。', 'success')
+                elif action == "remote":
                     remote_config = {key: request.form.get(key, "").strip() for key in (
                         "public_url", "tunnel_name", "backend_label", "tunnel_label", "maintenance_label", "local_url")}
                     remote_config["enabled"] = request.form.get("remote_enabled") == "1"

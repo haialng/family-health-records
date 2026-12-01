@@ -1,0 +1,26 @@
+{
+  "id": "04-checkup-normal",
+  "fictional": true,
+  "category": "检查报告",
+  "task": "medical",
+  "kind": "checkup",
+  "source": "虚构星桥医院\n超声报告\n检查项目:肝胆超声\n检查结果:未见明显异常",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构星桥医院",
+    "department": "",
+    "exams": [
+      "肝胆超声"
+    ],
+    "findings": [
+      "未见明显异常"
+    ],
+    "abnormal_findings": [],
+    "diagnosis": [],
+    "treatment": [],
+    "followup": [],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

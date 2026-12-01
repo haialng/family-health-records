@@ -1,0 +1,36 @@
+{
+  "id": "15-grouping",
+  "fictional": true,
+  "category": "批量分组",
+  "task": "grouping",
+  "photos": [
+    {
+      "position": 0,
+      "text": "虚构青岚医院\n检查报告\n检查项目:胸部CT\n检查结果:未见异常"
+    },
+    {
+      "position": 1,
+      "text": "虚构青岚医院\n门诊收费票据\n费用总额:100元"
+    }
+  ],
+  "expected": {
+    "groups": [
+      {
+        "pages": [
+          0
+        ],
+        "kind": "checkup",
+        "visit": null,
+        "review": true
+      },
+      {
+        "pages": [
+          1
+        ],
+        "kind": "receipt",
+        "visit": null,
+        "review": true
+      }
+    ]
+  }
+}

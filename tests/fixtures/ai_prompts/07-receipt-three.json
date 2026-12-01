@@ -1,0 +1,22 @@
+{
+  "id": "07-receipt-three",
+  "fictional": true,
+  "category": "缴费单",
+  "task": "receipt",
+  "kind": "receipt",
+  "source": "虚构青岚医院\n门诊收费票据\n费用总额:300.00元\n医保支付:220.00元\n个人支付:80.00元",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构青岚医院",
+    "department": "",
+    "exams": [],
+    "findings": [],
+    "abnormal_findings": [],
+    "diagnosis": [],
+    "treatment": [],
+    "followup": [],
+    "gross": "费用总额:300.00元",
+    "insurance": "医保支付:220.00元",
+    "personal": "个人支付:80.00元"
+  }
+}

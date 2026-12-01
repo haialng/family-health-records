@@ -1,0 +1,27 @@
+{
+  "id": "06-prescription-empty",
+  "fictional": true,
+  "category": "处方",
+  "task": "prescription",
+  "kind": "prescription",
+  "source": "虚构星桥医院\n处方\n药品名称:虚构药乙 5mg\n用法用量:口服 每晚1片\n复查建议:一周后复诊",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构星桥医院",
+    "department": "",
+    "exams": [],
+    "findings": [],
+    "abnormal_findings": [],
+    "diagnosis": [],
+    "treatment": [
+      "虚构药乙 5mg",
+      "口服 每晚1片"
+    ],
+    "followup": [
+      "一周后复诊"
+    ],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

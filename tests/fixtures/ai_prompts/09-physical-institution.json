@@ -1,0 +1,28 @@
+{
+  "id": "09-physical-institution",
+  "fictional": true,
+  "category": "体检报告",
+  "task": "medical",
+  "kind": "checkup",
+  "source": "虚构云杉健康体检中心\n体检报告\n检查项目:空腹血糖\n检查结果:空腹血糖 6.8 mmol/L ↑",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构云杉健康体检中心",
+    "department": "",
+    "exams": [
+      "空腹血糖"
+    ],
+    "findings": [
+      "空腹血糖 6.8 mmol/L ↑"
+    ],
+    "abnormal_findings": [
+      "空腹血糖 6.8 mmol/L ↑"
+    ],
+    "diagnosis": [],
+    "treatment": [],
+    "followup": [],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

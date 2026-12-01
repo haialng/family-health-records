@@ -1,4 +1,5 @@
 # Local data and private configuration
+ai-prompt-settings.json
 /data/
 /backups/
 /uploads/

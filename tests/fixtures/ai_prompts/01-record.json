@@ -1,0 +1,28 @@
+{
+  "id": "01-record",
+  "fictional": true,
+  "category": "病历",
+  "task": "medical",
+  "kind": "record",
+  "source": "虚构青岚医院\n门诊病历\n科室:呼吸内科\n诊断:上呼吸道感染?\n处理意见:多饮水\n复查建议:三日后复诊",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构青岚医院",
+    "department": "呼吸内科",
+    "exams": [],
+    "findings": [],
+    "abnormal_findings": [],
+    "diagnosis": [
+      "上呼吸道感染?"
+    ],
+    "treatment": [
+      "多饮水"
+    ],
+    "followup": [
+      "三日后复诊"
+    ],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

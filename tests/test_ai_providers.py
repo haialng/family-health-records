@@ -18,7 +18,7 @@ import codex_ai
 import recognition
 
 SOURCE = "示例医院\n门诊病历\n姓名：虚构甲\n科室：内科\n诊断：健康检查？\n检查所见：原图待核对"
-CLI_PROVIDERS = ("codex", "antigravity", "codebuddy")
+CLI_PROVIDERS = ("codex", "antigravity", "codebuddy", "claude")
 LOCAL_PROVIDERS = ("ollama", "lmstudio")
 SCHEMA = {"type": "object", "properties": {"diagnosis": {"type": "string"}},
           "required": ["diagnosis"], "additionalProperties": False}

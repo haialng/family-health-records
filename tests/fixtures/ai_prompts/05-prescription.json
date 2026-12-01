@@ -1,0 +1,27 @@
+{
+  "id": "05-prescription",
+  "fictional": true,
+  "category": "处方",
+  "task": "prescription",
+  "kind": "prescription",
+  "source": "虚构青岚医院\n处方\n科室:皮肤科\n诊断:皮炎?\n药品名称:虚构外用药甲 10g\n用法用量:外用 每日2次",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构青岚医院",
+    "department": "皮肤科",
+    "exams": [],
+    "findings": [],
+    "abnormal_findings": [],
+    "diagnosis": [
+      "皮炎?"
+    ],
+    "treatment": [
+      "虚构外用药甲 10g",
+      "外用 每日2次"
+    ],
+    "followup": [],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

@@ -72,7 +72,7 @@ class ClinicalExtraction(unittest.TestCase):
         redacted = codex_ai.filtered_source(text, '虚构甲')
         for sensitive in ['虚构甲', '虚构乙', '虚构丙', 'AB123456', FICTIONAL_PHONE]:
             self.assertNotIn(sensitive, redacted)
-        for clinical in ['内科', '糖尿病?', '复查血糖', '原图待核对']:
+        for clinical in ['内科', '糖尿病？', '复查血糖', '原图待核对']:
             self.assertIn(clinical, redacted)
         long_text = '首段\n' + '检查记录\n' * 1800 + '中段重要报告内容\n末段'
         self.assertIn('中段重要报告内容', codex_ai.filtered_source(long_text, ''))

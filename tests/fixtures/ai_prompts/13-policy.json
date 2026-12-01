@@ -1,0 +1,16 @@
+{
+  "id": "13-policy",
+  "fictional": true,
+  "category": "保单",
+  "task": "insurance",
+  "source": "保险公司:虚构星河保险公司\n保险产品:虚构安心医疗险\n保障开始日期:2026-01-01\n保障结束日期:2026-12-31\n基本保额:100万元\n每期保费:1200元\n缴费周期:年缴",
+  "expected": {
+    "insurer": "虚构星河保险公司",
+    "product": "虚构安心医疗险",
+    "coverage_start": "2026-01-01",
+    "coverage_end": "2026-12-31",
+    "basic_amount": "100万元",
+    "premium_amount": "1200元",
+    "billing_cycle": "年缴"
+  }
+}

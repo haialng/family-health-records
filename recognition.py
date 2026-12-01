@@ -5,9 +5,14 @@ from datetime import date
 from decimal import Decimal
 
 from codex_ai import extract
+from ai_providers.privacy import normalize_source
 
 
 TYPES = {"record": "病历", "prescription": "处方", "checkup": "体检或检查报告", "receipt": "缴费单", "other": "其他"}
+CHECKUP_TITLE = re.compile(r"体\s*检\s*(?:报告(?:书)?|结果)|健康检查报告")
+CHECKUP_SITE_LABEL = r"(?:体检机构(?:名称)?|体检单位|体检中心名称)"
+CHECKUP_SITE_NAME = r"[\u3400-\u9fffA-Za-z0-9·（）()\- ]{2,70}"
+CHECKUP_SITE_END = r"(?:健康体检|健康管理中心|体检中心|体检部|健康|医院|保健院|卫生院|门诊部|诊所|分院|医学检验所)"
 DATE_PATTERN = re.compile(r"(?<!\d)((?:19|20)\d{2})\s*[年./-]\s*(\d{1,2})\s*[月./-]\s*(\d{1,2})(?:日)?(?!\d)")
 MONEY_PATTERN = re.compile(r"-?(?:\d{1,3}(?:,\d{3})+|\d{1,10})(?:\.\d{1,2})?(?![\d.,])")
 RECEIPT_TITLE = re.compile(r"收费票据|医疗.{0,25}票据|缴费单|缴费凭证|收费单|结算单|医药费.{0,15}发票")
@@ -181,15 +186,37 @@ def suggest_clinical_details(text, kind):
     return fields
 
 
+def checkup_site(text):
+    """Read a labeled institution or the issuer printed next to the report title."""
+    lines = [line.strip() for line in normalize_source(text).splitlines() if line.strip()]
+    labeled = {match[1].strip() for line in lines
+               if (match := re.fullmatch(rf"{CHECKUP_SITE_LABEL}\s*:\s*({CHECKUP_SITE_NAME})", line))}
+    if labeled:
+        return next(iter(labeled)) if len(labeled) == 1 else ""
+    for index, line in enumerate(lines[:12]):
+        title = CHECKUP_TITLE.search(line)
+        if title:
+            issuer = line[:title.start()].strip() or (lines[index - 1] if index else "")
+            if re.fullmatch(rf"{CHECKUP_SITE_NAME}{CHECKUP_SITE_END}", issuer):
+                return issuer
+    return ""
+
+
+def is_checkup_report(title, text):
+    heading = "\n".join(text.splitlines()[:12])
+    return bool(CHECKUP_TITLE.search(title) or CHECKUP_TITLE.search(heading)
+                or re.search(rf"(?m)^\s*{CHECKUP_SITE_LABEL}\s*[:：]", heading))
+
+
 def suggest(text):
-    text = unicodedata.normalize("NFKC", text)
+    text = normalize_source(text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     heading = " ".join(lines[:8])
     if is_receipt_page(text):
         category = "receipt"
     elif any(re.search(r"处\s*方\s*(?:笺|单|编号|$|[:(])|^R[pPxX]\b|^开方日期", line) for line in lines[:8]):
         category = "prescription"
-    elif re.search(r"体检(?:报告|结果)|健康检查报告|检查报告|检验报告|化验报告|超声报告|影像报告|心电图报告|(?:血常规|血细胞分析|生化|病理)报告", heading):
+    elif CHECKUP_TITLE.search(heading) or re.search(r"检查报告|检验报告|化验报告|超声报告|影像报告|心电图报告|(?:血常规|血细胞分析|生化|病理)报告", heading):
         category = "checkup"
     elif re.search(r"病\s*历|门诊记录|出院记录|入院记录|诊断证明|主\s*诉", heading):
         category = "record"
@@ -215,12 +242,13 @@ def suggest(text):
         dates = {day for line in date_lines if not re.search(r"复查|复诊|复检|随访", line) for day in extract_dates(line)}
         day = next(iter(dates)) if len(dates) == 1 else ""
 
-    hospital = ""
-    for line in lines[:12]:
-        match = re.search(r"([\u3400-\u9fff（）()·]{2,40}?(?:医院|卫生院|卫生服务中心|门诊部|诊所))", line)
-        if match:
-            hospital = re.sub(r"^(?:收费单位|医疗机构|开票单位)", "", match[1])
-            break
+    hospital = checkup_site(text) if category == "checkup" else ""
+    if not hospital:
+        for line in lines[:12]:
+            match = re.search(r"([\u3400-\u9fff（）()·]{2,40}?(?:医院|卫生院|卫生服务中心|门诊部|诊所))", line)
+            if match:
+                hospital = re.sub(r"^(?:收费单位|医疗机构|开票单位)", "", match[1])
+                break
     person = re.search(r"(?:患者姓名|病人姓名|姓名)\s*[:：]?\s*([\u3400-\u9fff·]{2,12})", text)
     number = re.search(r"(?:电子票据号码|票据号码|发票号码|发票号|收费单号|缴费单号|单据号|交易单号|商户单号|订单号)\s*[:：]?\s*([A-Za-z0-9-]{4,45})", text)
     diagnosis = re.search(r"(?:临床诊断|门诊诊断|初步诊断|^诊\s*断)\s*[:：]\s*([^\n]{1,160})", text, re.M)
@@ -281,8 +309,10 @@ def ai_prefill(text, fields, timeout, *, review_all=False):
                 applied["kind"] = kind
                 break
     if review_all or not fields["hospital"]:
+        reported_site = checkup_site(text) if fields["kind"] == "checkup" else ""
         for quote in excerpts("hospital", 100):
-            if re.fullmatch(r"[\u3400-\u9fff（）()·]{2,45}(?:医院|卫生院|卫生服务中心|门诊部|诊所)", quote):
+            if (reported_site and compact(quote) == compact(reported_site)
+                    or re.fullmatch(r"[\u3400-\u9fff（）()·]{2,45}(?:医院|卫生院|卫生服务中心|门诊部|诊所)", quote)):
                 fields["hospital"] = applied["hospital"] = quote
                 break
     if fields["kind"] == "receipt":

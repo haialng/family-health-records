@@ -1,0 +1,15 @@
+{
+  "id": "14-policy",
+  "fictional": true,
+  "category": "保单",
+  "task": "insurance",
+  "source": "保险公司:虚构山海保险公司\n保险产品:虚构住院险\n保障范围:住院医疗费用?以条款为准\n缴费期限:10年\n缴费周期:年缴\n保障开始日期:2026-03-01",
+  "expected": {
+    "insurer": "虚构山海保险公司",
+    "product": "虚构住院险",
+    "coverage_scope": "住院医疗费用?以条款为准",
+    "payment_term": "10年",
+    "billing_cycle": "年缴",
+    "coverage_start": "2026-03-01"
+  }
+}

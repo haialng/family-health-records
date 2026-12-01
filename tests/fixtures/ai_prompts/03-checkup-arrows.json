@@ -1,0 +1,30 @@
+{
+  "id": "03-checkup-arrows",
+  "fictional": true,
+  "category": "检查报告",
+  "task": "medical",
+  "kind": "checkup",
+  "source": "虚构青岚医院\n检验报告\n检查项目:血常规\n检查结果:白细胞 11.2 ↑ 10^9/L\n检查结果:血红蛋白 105 ↓ g/L",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构青岚医院",
+    "department": "",
+    "exams": [
+      "血常规"
+    ],
+    "findings": [
+      "白细胞 11.2 ↑ 10^9/L",
+      "血红蛋白 105 ↓ g/L"
+    ],
+    "abnormal_findings": [
+      "白细胞 11.2 ↑ 10^9/L",
+      "血红蛋白 105 ↓ g/L"
+    ],
+    "diagnosis": [],
+    "treatment": [],
+    "followup": [],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

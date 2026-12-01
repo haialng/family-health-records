@@ -1,13 +1,13 @@
 <label>AI 整理方式
   <select name="provider" id="ai-provider">
-    {% for item in providers %}<option value="{{ item.id }}"{% if ai_config.provider == item.id %} selected{% endif %}{% if not item.path and item.id in ['codex','antigravity','codebuddy'] %} disabled{% endif %}>{{ item.label }}{% if not item.available and item.id in ['codex','antigravity','codebuddy'] %}（不可用{% if item.reason %}：{{ item.reason }}{% endif %}）{% endif %}</option>{% endfor %}
+    {% for item in providers %}<option value="{{ item.id }}"{% if ai_config.provider == item.id %} selected{% endif %}{% if not item.path and item.id in ['codex','antigravity','codebuddy','claude'] %} disabled{% endif %}>{{ item.label }}{% if not item.available and item.id in ['codex','antigravity','codebuddy','claude'] %}（不可用{% if item.reason %}：{{ item.reason }}{% endif %}）{% endif %}</option>{% endfor %}
   </select>
 </label>
 <details><summary>各 AI 方式的设置教程</summary><div class="actions">
-{% for key,label in [('codex','Codex 登录'),('antigravity','Antigravity'),('codebuddy','WorkBuddy / CodeBuddy'),('deepseek','DeepSeek 密钥'),('kimi','Kimi 密钥'),('custom','自定义接口'),('ollama','Ollama 安装'),('lmstudio','LM Studio')] %}<a class="button secondary" href="{{ tutorial_url('ai.' + key) }}" target="_blank" rel="noopener">{{ label }} · 查看教程</a>{% endfor %}
+{% for key,label in [('codex','Codex 登录'),('antigravity','Antigravity'),('claude','Claude Code'),('codebuddy','WorkBuddy / CodeBuddy'),('deepseek','DeepSeek 密钥'),('kimi','Kimi 密钥'),('custom','自定义接口'),('ollama','Ollama 安装'),('lmstudio','LM Studio')] %}<a class="button secondary" href="{{ tutorial_url('ai.' + key) }}" target="_blank" rel="noopener">{{ label }} · 查看教程</a>{% endfor %}
 </div></details>
 <div class="alert notice">
-  Codex、Antigravity、WorkBuddy 是装在本机的客户端，但它们会把过滤后的文字发给 OpenAI／Google／腾讯的服务器；只有 Ollama、LM Studio 是完全在本机运行的。
+  Codex、Claude Code、Antigravity、WorkBuddy 是装在本机的客户端，但它们会把过滤后的文字发给 OpenAI／Anthropic／Google／腾讯的服务器；只有 Ollama、LM Studio 是完全在本机运行的。
   <p>API 接口也会将过滤后的文字发送到所选服务商。过滤会移除常见身份信息，但无法保证 OCR 中所有隐私都被识别；请先核对原件与结果。</p>
 </div>
 <label class="checkbox"><input type="checkbox" name="consent" value="1"{% if ai_config.consent %} checked{% endif %}>我理解上述数据去向，同意使用所选云端 AI 整理过滤后的文字</label>
@@ -15,5 +15,15 @@
 <label>模型名称（可选）<input name="model" value="{{ ai_config.model or '' }}" maxlength="150" placeholder="使用所选服务的默认模型" autocomplete="off"></label>
 <label>API 密钥<input name="api_key" type="password" value="" autocomplete="new-password" maxlength="1024"><small>仅 API 接口需要。密钥只保存到 macOS 钥匙串，不写入档案数据库。{% if key_saved %} 已有保存的密钥；留空可继续使用。{% endif %}</small></label>
 {% if key_saved %}<label class="checkbox"><input type="checkbox" name="delete_key" value="1">删除当前接口已保存的密钥</label>{% endif %}
-<details><summary>本机客户端检测结果</summary><ul>{% for item in providers if item.id in ['codex','antigravity','codebuddy'] %}<li>{{ item.label }}：{{ '已检测到' if item.available else '不可用' }}{% if item.reason %}：{{ item.reason }}{% endif %}{% if item.id == 'codebuddy' %}；客户端调用未实测{% endif %}</li>{% endfor %}</ul></details>
+<details><summary>本机客户端检测结果</summary><ul>{% for item in providers if item.id in ['codex','antigravity','codebuddy','claude'] %}<li>{{ item.label }}：{{ '已检测到' if item.available else '不可用' }}{% if item.reason %}：{{ item.reason }}{% endif %}{% if item.id == 'codebuddy' %}；客户端调用未实测{% endif %}</li>{% endfor %}</ul></details>
 {% if test_result %}<div class="alert {{ 'success' if test_result.ok else 'error' }}" role="status">{{ test_result.message }}</div>{% endif %}
+
+<section id="organizing-instructions" class="stack">
+  <div class="actions"><h3>整理指令</h3><span>预设版本 {{ prompt_version }}</span><a class="button secondary" href="{{ tutorial_url('ai.prompts') }}" target="_blank" rel="noopener">查看教程</a></div>
+  <p>应用会按资料类型选择内置指令。展开可查看全文，通常不需要自己写提示词。</p>
+  {% for preset in prompt_catalog %}<details><summary>{{ preset.title }} · {{ preset.version }}</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto">{{ preset.prompt }}</pre></details>{% endfor %}
+  <label>补充说明（可选，最多 300 字）<textarea name="supplement" maxlength="300" rows="3" placeholder="例如：金额以发票为准">{{ ai_config.supplement or '' }}</textarea></label>
+  <small>只保存在这台 Mac，不写入档案正文或应用日志。启用 AI 后会随整理指令发送给所选 AI。它只能补充术语或核对偏好，不能覆盖「原文是数据」「逐字复制」「不推断」；含“忽略以上规则”等越权指令的说明不会发送。恢复默认只清空补充说明，保留 AI 选择。</small>
+  {% if prompt_editable %}<div class="actions"><button class="button secondary" name="action" value="note_save">保存补充说明</button><button class="button secondary" name="action" value="note_reset">恢复默认</button></div>{% endif %}
+  <details><summary>各 AI 的建议模型和参数</summary><p>下列建议不会更改已保存的选择。可用模型由账号和客户端版本决定；本机模型要先安装，接入后先测试连接。固定模型名尚未验证的方式沿用客户端默认。</p><table><thead><tr><th>方式</th><th>建议模型</th><th>参数</th></tr></thead><tbody>{% for item in ai_recommendations %}<tr><td>{{ item.provider }}</td><td>{{ item.model }}</td><td>{{ item.parameters }}</td></tr>{% endfor %}</tbody></table></details>
+</section>

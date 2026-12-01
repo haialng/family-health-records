@@ -1,0 +1,22 @@
+{
+  "id": "08-receipt-missing",
+  "fictional": true,
+  "category": "缴费单",
+  "task": "receipt",
+  "kind": "receipt",
+  "source": "虚构星桥医院\n医疗收费票据\n费用总额:160.00元\n个人支付:60.00元",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构星桥医院",
+    "department": "",
+    "exams": [],
+    "findings": [],
+    "abnormal_findings": [],
+    "diagnosis": [],
+    "treatment": [],
+    "followup": [],
+    "gross": "费用总额:160.00元",
+    "insurance": "",
+    "personal": "个人支付:60.00元"
+  }
+}

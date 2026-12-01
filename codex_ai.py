@@ -11,6 +11,8 @@ def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
 def extract(text, kind, timeout=DEFAULT_TIMEOUT, patient_hint=""):
     try:
         source = filtered_source(text, patient_hint)
-        return structured({"kind": kind, "source": source}, SCHEMA, INSTRUCTIONS, timeout) if source else {}
+        from ai_providers.prompts import get_prompt
+        task = "receipt" if kind == "receipt" else "prescription" if kind == "prescription" else "medical"
+        return structured({"kind": kind, "source": source}, SCHEMA, get_prompt(task), timeout) if source else {}
     except Exception:
         return {}

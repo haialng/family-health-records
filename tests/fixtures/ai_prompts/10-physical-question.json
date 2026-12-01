@@ -1,0 +1,28 @@
+{
+  "id": "10-physical-question",
+  "fictional": true,
+  "category": "体检报告",
+  "task": "medical",
+  "kind": "checkup",
+  "source": "虚构远山医学检验所\n体检报告\n检查项目:尿常规\n检查结果:尿蛋白 ±?\n复查建议:两周后复查尿常规",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构远山医学检验所",
+    "department": "",
+    "exams": [
+      "尿常规"
+    ],
+    "findings": [
+      "尿蛋白 ±?"
+    ],
+    "abnormal_findings": [],
+    "diagnosis": [],
+    "treatment": [],
+    "followup": [
+      "两周后复查尿常规"
+    ],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

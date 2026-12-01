@@ -19,6 +19,8 @@ from urllib.parse import urlsplit
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener, getproxies
 
 from .privacy import FIELDS, SCHEMA, INSTRUCTIONS, IDENTIFIER_NUMBER, filtered_source
+from .prompt_settings import normalize_note, append_note
+from .json_output import parse_object
 
 DEFAULT_TIMEOUT = 90
 MODEL = "gpt-6.1-sol"
@@ -32,10 +34,10 @@ PRESETS = {
     "lmstudio": ("http://127.0.0.1:1234/v1", ""),
 }
 LABELS = {"off": "关闭 AI 整理", "codex": "Codex CLI", "antigravity": "Antigravity CLI",
-          "codebuddy": "WorkBuddy / CodeBuddy CLI", "deepseek": "DeepSeek API", "kimi": "Kimi API",
+          "codebuddy": "WorkBuddy / CodeBuddy CLI", "claude": "Claude Code CLI", "deepseek": "DeepSeek API", "kimi": "Kimi API",
           "custom": "自定义 OpenAI 兼容 API", "ollama": "Ollama 本机模型", "lmstudio": "LM Studio 本机模型"}
 LOCAL = {"off", "ollama", "lmstudio"}
-CLI_NAMES = {"codex": "codex", "antigravity": "agy", "codebuddy": "codebuddy"}
+CLI_NAMES = {"codex": "codex", "antigravity": "agy", "codebuddy": "codebuddy", "claude": "claude"}
 KEYCHAIN_SERVICE = "family-health-records.ai"
 MAX_RESPONSE = 2 * 1024 * 1024
 
@@ -48,7 +50,8 @@ def normalize_config(config):
     result = {"provider": provider, "consent": config.get("consent") is True,
               "base_url": str(config.get("base_url", "")).strip(),
               "model": str(config.get("model", "")).strip(),
-              "keychain_account": str(config.get("keychain_account", "")).strip()}
+              "keychain_account": str(config.get("keychain_account", "")).strip(),
+              "supplement": normalize_note(config.get("supplement", ""))}
     if provider in PRESETS:
         base, model = PRESETS[provider]
         result["base_url"] = result["base_url"] or base
@@ -188,16 +191,16 @@ def _valid(value, schema):
 
 
 def _decode(raw):
-    value = json.loads(raw)
+    value = parse_object(raw)
     if not isinstance(value, dict):
         return {}
     # Both clients wrap structured JSON in a response/result string or object.
-    if value.get("status", "").upper() == "ERROR" or value.get("is_error"):
+    if str(value.get("status", "")).upper() == "ERROR" or value.get("is_error"):
         return {}
     for name in ("structured_output", "response", "result"):
         if name in value and isinstance(value[name], (dict, str)):
             nested = value[name]
-            return json.loads(nested) if isinstance(nested, str) else nested
+            return parse_object(nested) if isinstance(nested, str) else nested
     return value
 
 
@@ -238,6 +241,12 @@ def _run_cli(provider, data, schema, instructions, timeout, config):
                        "--print-timeout", f"{timeout}s"]
             if config.get("model"):
                 command.extend(["--model", config["model"]])
+        elif provider == "claude":
+            command = [executable, "-p", prompt, "--output-format", "json",
+                       "--json-schema", json.dumps(schema), "--permission-mode", "dontAsk", "--tools", "",
+                       "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
+                       "--no-session-persistence", "--disable-slash-commands", "--no-chrome",
+                       "--settings", '{"disableAllHooks":true}', "--model", config.get("model") or "sonnet"]
         else:
             command = [executable, "-p", prompt + "\nJSON Schema:" + json.dumps(schema), "--output-format", "json",
                        "--permission-mode", "dontAsk", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
@@ -294,6 +303,9 @@ def _api_request_sync(data, schema, instructions, timeout, config):
         {"role": "system", "content": instructions + "\n只输出 JSON，必须符合 JSON Schema：" + json.dumps(schema)},
         {"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
         "response_format": {"type": "json_object"}, "stream": False}
+    # Kimi K3 and some compatible models reject a caller-selected temperature.
+    if local or (provider == "deepseek" and config["model"] == "deepseek-chat"):
+        body["temperature"] = 0
     headers = {"Content-Type": "application/json"}
     if key:
         headers["Authorization"] = "Bearer " + key
@@ -309,6 +321,8 @@ def _api_request_sync(data, schema, instructions, timeout, config):
     if len(raw) > MAX_RESPONSE:
         return {}
     result = json.loads(raw)
+    if result["choices"][0].get("finish_reason") in {"length", "content_filter"}:
+        return {}
     return _decode(result["choices"][0]["message"]["content"])
 
 
@@ -382,6 +396,7 @@ def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
         remaining = timeout - (monotonic() - started)
         if remaining <= 0:
             return {}
+        instructions = append_note(instructions, config.get("supplement", ""))
         if config["provider"] in CLI_NAMES:
             draft = _run_cli(config["provider"], data, schema, instructions, remaining, config)
         else:
@@ -407,7 +422,9 @@ def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
 def extract(text, kind, timeout=DEFAULT_TIMEOUT, patient_hint=""):
     try:
         source = filtered_source(text, patient_hint)
-        return structured({"kind": kind, "source": source}, SCHEMA, INSTRUCTIONS, timeout) if source else {}
+        from .prompts import get_prompt
+        task = "receipt" if kind == "receipt" else "prescription" if kind == "prescription" else "medical"
+        return structured({"kind": kind, "source": source}, SCHEMA, get_prompt(task), timeout) if source else {}
     except Exception:
         return {}
 

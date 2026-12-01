@@ -1,0 +1,26 @@
+{
+  "id": "02-record-question",
+  "fictional": true,
+  "category": "病历",
+  "task": "medical",
+  "kind": "record",
+  "source": "虚构星桥医院\n门诊病历\n诊断:胃炎？待排\n处理意见:暂观察",
+  "expected": {
+    "kind_hint": "",
+    "hospital": "虚构星桥医院",
+    "department": "",
+    "exams": [],
+    "findings": [],
+    "abnormal_findings": [],
+    "diagnosis": [
+      "胃炎？待排"
+    ],
+    "treatment": [
+      "暂观察"
+    ],
+    "followup": [],
+    "gross": "",
+    "insurance": "",
+    "personal": ""
+  }
+}

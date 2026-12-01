@@ -17,7 +17,7 @@ def test_bundle_identity_preserves_data_and_keychain_names(tmp_path, monkeypatch
         digest = hashlib.sha256(os.fsencode(str(data.resolve()))).hexdigest()
         current = desktop_runtime.brand()
         assert current['bundle_id'] == 'io.github.haialng.familyhealthrecords'
-        assert current['version'] == '0.4.0'
+        assert current['version'] == '0.4.1'
         for identity in ('io.github.placeholder.familyhealthrecords', current['bundle_id']):
             with patch('desktop_runtime.brand', return_value={**current, 'bundle_id': identity}):
                 assert desktop_runtime.data_path() == data
