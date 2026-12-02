@@ -1,7 +1,7 @@
 """Advisory settings only: never rewrite a user's saved provider/model."""
 RECOMMENDATIONS = [
     {'provider': 'Codex CLI', 'model': 'gpt-6.1-sol', 'parameters': 'high 推理；JSON Schema；90 秒，复杂资料可等更久'},
-    {'provider': 'Claude Code CLI', 'model': 'sonnet（客户端可用的 Sonnet）', 'parameters': 'JSON Schema；禁用工具；90 秒'},
+    {'provider': 'Claude Code CLI', 'model': 'sonnet（客户端可用的 Sonnet）', 'parameters': 'JSON Schema；禁用工具；90 秒；作者未完成实测，使用前先点“测试连接”'},
     {'provider': 'Antigravity CLI', 'model': 'Gemini 4 Hydrogen（填写 agy models 显示的标识）', 'parameters': 'medium 推理；JSON Schema；隔离检查通过后使用；90 秒'},
     {'provider': 'WorkBuddy / CodeBuddy CLI', 'model': 'sonnet（客户端支持时）', 'parameters': 'JSON；禁用工具；90 秒；先测试连接'},
     {'provider': 'DeepSeek API', 'model': 'deepseek-flash（手动填写；旧设置保持）', 'parameters': '服务默认 temperature（旧 deepseek-chat 为 0）；JSON 模式；90 秒'},

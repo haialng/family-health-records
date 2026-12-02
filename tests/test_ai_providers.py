@@ -50,6 +50,12 @@ pathlib.Path(CAPTURE).write_text(json.dumps(capture))
 if MODE == 'timeout':
     time.sleep(3)
     raise SystemExit(0)
+if MODE in ('json_error', 'json_error_nonzero'):
+    print(json.dumps(RESULT, ensure_ascii=False))
+    raise SystemExit(1 if MODE == 'json_error_nonzero' else 0)
+if MODE == 'stderr_error':
+    print(RESULT['message'], file=sys.stderr)
+    raise SystemExit(7)
 if MODE == 'error':
     print('FICTIONAL_FAILURE_DO_NOT_LOG_OCR', file=sys.stderr)
     raise SystemExit(7)
@@ -72,6 +78,46 @@ else:
         with patch.object(providers, "_find_cli", return_value=executable):
             with providers.using({"provider": provider, "consent": True}):
                 return providers.structured({"source": SOURCE}, SCHEMA, "仅逐字复制原文", timeout=timeout)
+
+    def test_error_envelopes_and_exit_codes_report_login_without_decoding_result(self):
+        for provider in ('claude', 'codebuddy'):
+            for mode in ('json_error', 'json_error_nonzero'):
+                for message in ('Invalid API key · Please run /login', '/login', 'not logged in', 'INVALID API KEY quota credit'):
+                    with self.subTest(provider=provider, mode=mode, message=message):
+                        output = {'is_error': True, 'result': message, 'structured_output': RESULT}
+                        with patch.object(providers, '_decode') as decode:
+                            self.assertEqual(self.call_cli(provider, mode, output), {})
+                            decode.assert_not_called()
+                        self.assertEqual(providers._STATUS.get(), '客户端尚未登录或登录失效。')
+
+    def test_nonzero_stderr_login_quota_and_generic_errors_stay_distinct(self):
+        for provider in ('claude', 'codebuddy'):
+            for message, expected in (
+                ('invalid api key', '客户端尚未登录或登录失效。'),
+                ('Please run /login', '客户端尚未登录或登录失效。'),
+                ('not logged in', '客户端尚未登录或登录失效。'),
+                ('quota exhausted', '客户端额度或服务容量不足。'),
+                ('fictional network failure', '客户端执行失败；请检查版本、登录和网络。'),
+            ):
+                with self.subTest(provider=provider, message=message):
+                    self.assertEqual(self.call_cli(provider, 'stderr_error', {'message': message}), {})
+                    self.assertEqual(providers._STATUS.get(), expected)
+
+    def test_success_text_is_not_classified_as_client_error(self):
+        output = {'diagnosis': 'not logged in /login invalid api key credit'}
+        for provider in ('claude', 'codebuddy'):
+            with self.subTest(provider=provider):
+                self.assertEqual(self.call_cli(provider, output=output), output)
+                self.assertIn('连接成功', providers._STATUS.get())
+
+    def test_decode_rejects_error_wrappers_with_fixed_status_and_preserves_success(self):
+        self.assertEqual(providers._decode(json.dumps({'is_error': True, 'result': 'Invalid API key'})), {})
+        self.assertEqual(providers._STATUS.get(), '客户端尚未登录或登录失效。')
+        self.assertEqual(providers._decode(json.dumps({'is_error': False, 'structured_output': RESULT})), RESULT)
+        for message, expected in (('quota exhausted', '客户端额度或服务容量不足。'),
+                                  ('fictional failure', '客户端执行失败；请检查版本、登录和网络。')):
+            self.assertEqual(providers._decode(json.dumps({'is_error': True, 'result': message})), {})
+            self.assertEqual(providers._STATUS.get(), expected)
 
     def test_off_and_missing_consent_never_start_a_client(self):
         for provider, consent in [("off", True)] + [(name, False) for name in CLI_PROVIDERS]:

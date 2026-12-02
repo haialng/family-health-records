@@ -190,12 +190,25 @@ def _valid(value, schema):
     return True
 
 
+
+def _client_failure_message(output):
+    """Classify failure text without exposing client output or request data."""
+    combined = output.lower()
+    if any(term in combined for term in ("invalid api key", "/login", "not logged in",
+                                         "login", "sign in", "authentication", "unauthenticated")):
+        return "客户端尚未登录或登录失效。"
+    if any(term in combined for term in ("quota", "resource_exhausted", "capacity", "credit", "额度")):
+        return "客户端额度或服务容量不足。"
+    return "客户端执行失败；请检查版本、登录和网络。"
+
+
 def _decode(raw):
     value = parse_object(raw)
     if not isinstance(value, dict):
         return {}
     # Both clients wrap structured JSON in a response/result string or object.
     if str(value.get("status", "")).upper() == "ERROR" or value.get("is_error"):
+        _STATUS.set(_client_failure_message(json.dumps(value, ensure_ascii=False)))
         return {}
     for name in ("structured_output", "response", "result"):
         if name in value and isinstance(value[name], (dict, str)):
@@ -269,14 +282,15 @@ def _run_cli(provider, data, schema, instructions, timeout, config):
                 process.communicate()
                 _STATUS.set("整理超时；原件仍可继续归档。")
                 return {}
-            if process.returncode:
-                combined = (stdout + stderr).lower()
-                if any(term in combined for term in ("quota", "resource_exhausted", "capacity", "credit", "额度")):
-                    _STATUS.set("客户端额度或服务容量不足。")
-                elif any(term in combined for term in ("login", "sign in", "authentication", "unauthenticated")):
-                    _STATUS.set("客户端尚未登录或登录失效。")
-                else:
-                    _STATUS.set("客户端执行失败；请检查版本、登录和网络。")
+            error_envelope = False
+            if provider in {"claude", "codebuddy"} and len(stdout) <= MAX_RESPONSE:
+                try:
+                    envelope = parse_object(stdout)
+                    error_envelope = envelope.get("is_error") is True or str(envelope.get("status", "")).upper() == "ERROR"
+                except (ValueError, TypeError, SyntaxError, RecursionError):
+                    pass
+            if process.returncode or error_envelope:
+                _STATUS.set(_client_failure_message(stdout + "\n" + stderr))
                 return {}
         raw = answer.read_text(encoding="utf-8") if provider == "codex" else stdout
         return _decode(raw) if len(raw) <= MAX_RESPONSE else {}
