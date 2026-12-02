@@ -8,7 +8,7 @@
 
 ## 品牌与发布配置
 
-品牌、版本与发布地址以 `packaging/brand.json` 为准。当前仓库为 [haialng/family-health-records](https://github.com/haialng/family-health-records)，版本为 0.4.0，Bundle ID 为 `io.github.haialng.familyhealthrecords`。`tutorial_base_url` 继续留空，应用提供离线教程；网站上线后另发新版。
+品牌、版本与发布地址以 `packaging/brand.json` 为准。当前仓库为 [haialng/family-health-records](https://github.com/haialng/family-health-records)，源码版本为 0.4.2（本轮仅本地构建，公开版本仍为 0.4.1），Bundle ID 为 `io.github.haialng.familyhealthrecords`。`tutorial_base_url` 继续留空，应用提供离线教程；网站上线后另发新版。
 
 `update_url` 使用 GitHub Releases latest API，读取 `tag_name` 中的版本。只有管理员在本机点击「检查更新」才访问，不随页面打开或应用启动查询。ZIP 与 `.zip.sha256` 使用 latest Release 下的固定文件名。
 
@@ -87,3 +87,7 @@ Cloudflare 连接程序固定为 `2026.11.2`，版本和两个架构的上游校
 外网 LaunchAgent 与主程序的登录项标签独立，plist 不保存令牌；启动时由应用从钥匙串读取，通过环境变量传给 cloudflared。关闭和卸载只移除本应用所有的远程登录项。Mac 休眠或尚未登录时不可承诺可访问。账号令牌、真实手机 5G 和 Tailscale 的人工实测仍须单列。设置与教程见 [REMOTE_ACCESS](REMOTE_ACCESS.md)及 [手机外网教程](tutorials/08-phone-outside.md)。
 
 0.3.3 起构建器一并复制 `docs/`，包含教程链接表、Markdown 和图片。Markdown 渲染依赖随两个架构的 Python 环境安装；发布前应运行锚点检查、离线访问控制测试并核对包内教程与仓库一致。
+
+## 图标生成
+
+图标源与生成说明见 [ICON_DESIGN](ICON_DESIGN.md)。应用的 `CFBundleIconFile` 为 `AppIcon`；打包器复制 `packaging/icons/AppIcon.icns`，DMG 使用相同卷图标。修改推荐方案后重新运行生成脚本，再重建三种产物。离线排版规范见 [ARTICLE_DESIGN](ARTICLE_DESIGN.md)。

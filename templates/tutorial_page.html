@@ -1,7 +1,11 @@
 {% extends 'base.html' %}
 {% block title %}离线教程 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='documentation.css', v=ui_version) }}">{% endblock %}
 {% block content %}
+<div class="tutorial-shell">
 <div class="alert notice" role="note">这是随应用附带的教程，可能比网站上的旧</div>
 <p><a class="button secondary" href="{{ url_for('tutorial_index') }}">全部离线教程</a></p>
 <article class="panel tutorial-content">{{ tutorial_content }}</article>
+</div>
+<script defer src="{{ url_for('static', filename='tutorials.js', v=ui_version) }}"></script>
 {% endblock %}

@@ -80,6 +80,8 @@ def main():
     (app/'packaging').mkdir()
     shutil.copy2(ROOT/'packaging/brand.json', app/'packaging/brand.json')
     shutil.copy2(ROOT/'packaging/brand.json', resources/'brand.json')
+    # Generated, reviewed SVG assets are committed; building never needs a browser.
+    shutil.copy2(ROOT/'packaging/icons/AppIcon.icns', resources/'AppIcon.icns')
     (app/'.build').mkdir()
     for source,name in ((ROOT/'ocr.swift','health-ocr'),(ROOT/'packaging/Launcher.swift','FamilyHealthLauncher')):
         slices=[]
@@ -93,6 +95,7 @@ def main():
             'CFBundleIdentifier':BRAND['bundle_id'],'CFBundleExecutable':'FamilyHealthLauncher',
             'CFBundlePackageType':'APPL','CFBundleShortVersionString':BRAND['version'],
             'CFBundleVersion':BRAND['version'],'LSMinimumSystemVersion':'13.0',
+            'CFBundleIconFile':'AppIcon.icns',
             'NSHighResolutionCapable':True,'NSLocalNetworkUsageDescription':'开启家里手机访问后，在同一 Wi-Fi 中提供档案配对和登录页面。','NSAppleEventsUsageDescription':'在默认浏览器中打开本机档案页面。'}
     (bundle/'Contents/Info.plist').write_bytes(plistlib.dumps(info))
     shutil.copy2(ROOT/'LICENSE', resources/'LICENSE')
@@ -124,7 +127,20 @@ def main():
     dmg_stage.mkdir()
     run('ditto',bundle,dmg_stage/bundle.name)
     (dmg_stage/'Applications').symlink_to('/Applications')
-    run('hdiutil','create','-volname',BRAND['app_name'],'-srcfolder',dmg_stage,'-ov','-format','UDZO',dmg_path)
+    shutil.copy2(ROOT/'packaging/icons/AppIcon.icns', dmg_stage/'.VolumeIcon.icns')
+    # hdiutil does not preserve the source folder's custom-icon flag on the volume
+    # root. Set it on a private writable image before converting to read-only.
+    writable_dmg=CACHE/'volume-icon-staging.dmg'
+    run('hdiutil','create','-volname',BRAND['app_name'],'-srcfolder',dmg_stage,'-ov','-format','UDRW',writable_dmg)
+    attached=subprocess.run(['hdiutil','attach','-nobrowse','-plist',str(writable_dmg)],
+                            capture_output=True,check=True)
+    mount=next(item['mount-point'] for item in plistlib.loads(attached.stdout)['system-entities'] if 'mount-point' in item)
+    try:
+        run('xcrun','SetFile','-a','C',mount)
+    finally:
+        run('hdiutil','detach',mount)
+    run('hdiutil','convert',writable_dmg,'-format','UDZO','-o',dmg_path)
+    writable_dmg.unlink()
     manifest={p.name:{'bytes':p.stat().st_size,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in (zip_path,dmg_path)}
     entries={str(p.relative_to(bundle)):{'kind':'symlink','target':os.readlink(p)} if p.is_symlink() else {'kind':'file','sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted(bundle.rglob('*')) if p.is_symlink() or p.is_file()}
     manifest[bundle.name]={'bytes':sum(p.stat().st_size for p in bundle.rglob('*') if p.is_file() and not p.is_symlink()),'sha256':hashlib.sha256(json.dumps(entries,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest(),'sha256_method':'canonical file SHA-256 and symlink-target manifest'}

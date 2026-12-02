@@ -154,3 +154,50 @@ def test_known_reference_docs_are_authenticated_and_unknown_paths_refused(tutori
         result=str(tutorials.render_tutorial('[打包说明](../PACKAGING.md) [越界](../../app.py)'))
     assert 'href="/tutorials/reference/packaging"' in result
     assert '../../app.py' not in result
+
+
+@pytest.mark.parametrize('marker,title', [('NOTE','提示'),('TIP','隐私说明'),('WARNING','注意')])
+def test_github_callout_markers_render_with_semantic_local_components(tutorial_app, marker, title):
+    with tutorial_app.test_request_context():
+        result = str(tutorials.render_tutorial(f'> [!{marker}]\n> 保留这句原文，**需要核对**。'))
+    assert f'tutorial-callout--{marker.lower()}' in result
+    assert 'role="note"' in result
+    assert title in result
+    assert f'[!{marker}]' not in result
+    assert '<strong>需要核对</strong>' in result
+
+
+def test_summary_and_step_image_preserve_structure_and_existing_caption(tutorial_app):
+    source = '''> [!NOTE]
+> 这篇做完：完成虚构设置，约 5 分钟。
+
+1. 先做设置。
+
+   ![虚构截图的原说明](images/ai-settings.png)
+
+   看到设置已保存。
+
+2. 继续核对。
+'''
+    with tutorial_app.test_request_context():
+        result = str(tutorials.render_tutorial(source))
+    assert 'tutorial-summary' in result
+    assert '这篇能帮你做什么' in result
+    assert '<figure><img' in result
+    assert '<figcaption>虚构截图的原说明</figcaption>' in result
+    assert result.count('<ol>') == 1
+    assert result.index('<li>') < result.index('<figure>') < result.index('看到设置已保存') < result.index('</li>')
+
+
+def test_kbd_allowed_but_untrusted_component_attributes_are_removed(tutorial_app):
+    with tutorial_app.test_request_context():
+        result = str(tutorials.render_tutorial('<kbd onclick="bad()">⌘</kbd>\n<div class="hostile" style="color:red" onclick="bad()">原文</div>'))
+    assert '<kbd>⌘</kbd>' in result
+    assert 'onclick' not in result and 'style=' not in result and 'class="hostile"' not in result
+
+
+def test_legacy_list_indentation_does_not_rewrite_fenced_code(tutorial_app):
+    with tutorial_app.test_request_context():
+        result = str(tutorials.render_tutorial('```text\n   preserve these three spaces\n```'))
+    assert '   preserve these three spaces' in result
+    assert '    preserve these three spaces' not in result

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+      <linearGradient id="jade" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#46bb9b"/><stop offset="1" stop-color="#087b67"/></linearGradient>
+      <linearGradient id="paper" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#fffef8"/><stop offset="1" stop-color="#e4eee4"/></linearGradient>
+      <linearGradient id="heart" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#f77c79"/><stop offset="1" stop-color="#d64c5b"/></linearGradient>
+      <linearGradient id="glaze" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".26"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <filter id="shadow" x="-.3" y="-.3" width="1.6" height="1.7"><feDropShadow dx="0" dy="14" stdDeviation="17" flood-color="#064c40" flood-opacity=".18"/></filter>
+    </defs><rect x="80" y="80" width="864" height="864" rx="192" fill="url(#jade)"/><rect x="84" y="84" width="856" height="856" rx="188" fill="url(#glaze)" stroke="#fff" stroke-opacity=".28" stroke-width="3"/><g filter="url(#shadow)">
+          <path d="M244 477 L512 257 L780 477" fill="none" stroke="#fffdf6" stroke-width="65" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M292 479 V716 Q292 765 340 765 H684 Q732 765 732 716 V479 L512 302 Z" fill="url(#paper)"/>
+          <path d="M512 693 C486 674 392 605 385 550 C374 475 461 448 512 504 C563 448 650 475 639 550 C632 605 538 674 512 693 Z" fill="url(#heart)"/>
+        </g></svg>

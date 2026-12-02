@@ -12,6 +12,9 @@ from urllib.parse import quote, unquote, urlencode, urlsplit, urlunsplit
 from flask import abort, current_app, g, redirect, render_template, request, send_file, url_for
 from markupsafe import Markup
 import markdown
+from markdown.extensions import Extension
+from markdown.treeprocessors import Treeprocessor
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parent
 TUTORIAL_ROOT = ROOT / 'docs/tutorials'
@@ -114,7 +117,8 @@ def _local_link(value, image=False):
 class TutorialHTML(HTMLParser):
     """教程源也只允许静态排版、稳定锚点和经检查的链接。"""
     TAGS = {'h1','h2','h3','h4','h5','h6','p','ul','ol','li','strong','em','code','pre','blockquote',
-            'table','thead','tbody','tr','th','td','hr','br','a','img'}
+            'table','thead','tbody','tr','th','td','hr','br','a','img',
+            'div','span','figure','figcaption','kbd'}
     VOID = {'hr','br','img'}
 
     def __init__(self):
@@ -130,6 +134,17 @@ class TutorialHTML(HTMLParser):
             return
         values = dict(attrs)
         safe = []
+        if tag in {'div', 'p', 'span'}:
+            allowed = {'tutorial-callout', 'tutorial-callout--note', 'tutorial-callout--tip',
+                       'tutorial-callout--warning', 'tutorial-summary', 'tutorial-callout-title',
+                       'tutorial-callout-icon', 'tutorial-table-wrapper'}
+            classes = [name for name in values.get('class', '').split() if name in allowed]
+            if classes:
+                safe.append(('class', ' '.join(classes)))
+            if values.get('role') == 'note':
+                safe.append(('role', 'note'))
+            if values.get('aria-hidden') == 'true':
+                safe.append(('aria-hidden', 'true'))
         if tag == 'a':
             if values.get('id') and ANCHOR.fullmatch(values['id']):
                 safe.append(('id', values['id']))
@@ -170,9 +185,66 @@ class TutorialHTML(HTMLParser):
             self.output.append(escape(data))
 
 
+class TutorialComponents(Treeprocessor):
+    """Enhance semantic Markdown after parsing; no source HTML is trusted."""
+    def run(self, root):
+        for quote in list(root.iter('blockquote')):
+            if not len(quote) or quote[0].tag != 'p':
+                continue
+            paragraph = quote[0]
+            match = re.match(r'^\[!(NOTE|TIP|WARNING)\]\s*', paragraph.text or '')
+            if not match:
+                continue
+            kind = match[1].lower()
+            paragraph.text = (paragraph.text or '')[match.end():]
+            summary = (paragraph.text or '').startswith('这篇做完')
+            quote.tag = 'div'
+            quote.set('class', 'tutorial-callout tutorial-callout--' + kind + (' tutorial-summary' if summary else ''))
+            quote.set('role', 'note')
+            title = ET.Element('p', {'class': 'tutorial-callout-title'})
+            icon = ET.SubElement(title, 'span', {'class': 'tutorial-callout-icon', 'aria-hidden': 'true'})
+            icon.text = {'note': 'ⓘ', 'tip': '◇', 'warning': '⚠'}[kind]
+            icon.tail = ' ' + ('这篇能帮你做什么' if summary else {'note': '提示', 'tip': '隐私说明', 'warning': '注意'}[kind])
+            quote.insert(0, title)
+        for parent in list(root.iter()):
+            for index, child in enumerate(list(parent)):
+                if child.tag == 'table':
+                    wrapper = ET.Element('div', {'class': 'tutorial-table-wrapper'})
+                    parent.remove(child)
+                    parent.insert(index, wrapper)
+                    wrapper.append(child)
+        # Figure captions use the author's existing alt text and preserve image order.
+        for parent in list(root.iter()):
+            for child in list(parent):
+                if child.tag == 'p' and len(child) == 1 and child[0].tag == 'img' and not (child.text or '').strip() and not (child[0].tail or '').strip():
+                    child.tag = 'figure'
+                    image = child[0]
+                    if image.get('alt'):
+                        ET.SubElement(child, 'figcaption').text = image.get('alt')
+
+
+class TutorialExtension(Extension):
+    def extendMarkdown(self, md):
+        md.treeprocessors.register(TutorialComponents(md), 'tutorial_components', 5)
+
+
 def render_tutorial(source):
+    # Old sources use GitHub's three-space list indent; Python Markdown requires four.
+    lines = []
+    fence = None
+    for line in source.splitlines(keepends=True):
+        marker = re.match(r'^\s*(`{3,}|~{3,})', line)
+        if marker:
+            if fence is None:
+                fence = marker[1][0]
+            elif marker[1][0] == fence:
+                fence = None
+            lines.append(line)
+        else:
+            lines.append(re.sub(r'^   (?=\S)', '    ', line) if fence is None else line)
+    source = ''.join(lines)
     cleaner = TutorialHTML()
-    cleaner.feed(markdown.markdown(source, extensions=['tables', 'fenced_code', 'sane_lists']))
+    cleaner.feed(markdown.markdown(source, extensions=['tables', 'fenced_code', 'sane_lists', TutorialExtension()]))
     cleaner.close()
     return Markup(''.join(cleaner.output))
 

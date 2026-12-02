@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024"><defs>
+      <linearGradient id="jade" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#46bb9b"/><stop offset="1" stop-color="#087b67"/></linearGradient>
+      <linearGradient id="paper" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#fffef8"/><stop offset="1" stop-color="#e4eee4"/></linearGradient>
+      <linearGradient id="heart" x1="0" y1="0" x2=".7" y2="1"><stop stop-color="#f77c79"/><stop offset="1" stop-color="#d64c5b"/></linearGradient>
+      <linearGradient id="glaze" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff" stop-opacity=".26"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <filter id="shadow" x="-.3" y="-.3" width="1.6" height="1.7"><feDropShadow dx="0" dy="14" stdDeviation="17" flood-color="#064c40" flood-opacity=".18"/></filter>
+    </defs><rect x="80" y="80" width="864" height="864" rx="192" fill="url(#paper)"/><rect x="84" y="84" width="856" height="856" rx="188" fill="url(#glaze)" stroke="#a7cbbd" stroke-opacity=".5" stroke-width="3"/><g filter="url(#shadow)">
+          <rect x="290" y="265" width="454" height="514" rx="57" fill="#a9c6b5"/>
+          <rect x="280" y="245" width="454" height="514" rx="55" fill="#f5f6e9"/>
+          <path d="M335 245 H686 Q734 245 734 293 V695 H335 Q280 695 280 747 V300 Q280 245 335 245 Z" fill="url(#jade)"/>
+          <path d="M343 247 V696" stroke="#075e51" stroke-opacity=".5" stroke-width="12"/>
+          <path d="M541 603 C515 584 427 521 421 469 C411 398 492 375 541 428 C590 375 671 398 661 469 C655 521 567 584 541 603 Z" fill="#fffdf3"/>
+          <path d="M280 746 Q280 695 335 695 H734 V744 H335 Q310 744 310 759" fill="#fbfcf3"/>
+        </g><path d="M469 480 H505 L526 449 L550 516 L572 480 H615" fill="none" stroke="#158b73" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/><path d="M613 245 V337 L642 318 L671 337 V245" fill="#f49183"/></svg>

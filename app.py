@@ -923,7 +923,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
     @app.context_processor
     def shared():
         context = {"types": UPLOAD_TYPES, "csrf": session.get("csrf", ""), "this_year": now().year,
-                   "ui_version": "20261129-6", "lan_http": getattr(g, "lan_request", False), "ai_enabled": load_ai_config(database()).get("provider", "off") != "off"}
+                   "ui_version": "20261201-042", "lan_http": getattr(g, "lan_request", False), "ai_enabled": load_ai_config(database()).get("provider", "off") != "off"}
         if not g.user:
             return context
         navigation_people = members()
@@ -1024,7 +1024,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
     def save_ai_config(db, config):
         if config["provider"] in {"codex", "antigravity", "codebuddy", "claude"}:
             detected = next((item for item in ai_providers.detect() if item["id"] == config["provider"]), None)
-            if not detected or not detected["available"]:
+            if not detected or (not detected["available"] and detected.get("state") != "not_logged_in"):
                 raise ValueError((detected or {}).get("reason") or "客户端不可用；请先安装并登录。")
         key = request.form.get("api_key", "").strip()
         if key:
@@ -1089,6 +1089,9 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                         return redirect(url_for("setup_step", step="family"), code=303)
                     following = "ai"
                 elif step == "ai":
+                    if request.form.get("action") == "refresh_detection":
+                        ai_providers.cli_discovery.desktop_candidates.cache_clear()
+                        return redirect(url_for("setup_step", step="ai"), code=303)
                     config = ai_form_config()
                     if request.form.get("action") == "test":
                         if request.form.get("api_key", "").strip():
@@ -1185,7 +1188,10 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         if request.method == "POST":
             try:
                 action = request.form.get("action", "save")
-                if action in {'note_save', 'note_reset'}:
+                if action == "refresh_detection":
+                    ai_providers.cli_discovery.desktop_candidates.cache_clear()
+                    return redirect(url_for("settings"), code=303)
+                elif action in {'note_save', 'note_reset'}:
                     if not local_setup_request():
                         abort(403)
                     ai_providers.prompt_settings.save_note(path.parent, '' if action == 'note_reset' else request.form.get('supplement', ''))

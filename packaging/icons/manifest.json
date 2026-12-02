@@ -1,0 +1,255 @@
+{
+  "selected": "A",
+  "pending_final_selection": true,
+  "renderer": "Chromium SVG + Pillow Lanczos; offline",
+  "icons": {
+    "packaging/icons/A/1024.png": {
+      "bytes": 355624,
+      "sha256": "a1c68379bb5ba1191b641513262a064fff3862c8fdb0caa178c01cc0b56a1bcf"
+    },
+    "packaging/icons/A/128.png": {
+      "bytes": 12614,
+      "sha256": "b335a8e2ac8d2cc0fa4a3d08be083b35194bb2cfe4808c86faa38fc72f0df6c5"
+    },
+    "packaging/icons/A/16.png": {
+      "bytes": 738,
+      "sha256": "4330cd17d49b9b1c820739940a5afdc174751b1c123b42738b68a0df0ff6efb9"
+    },
+    "packaging/icons/A/256.png": {
+      "bytes": 41065,
+      "sha256": "41e2eb07166489173111f77116decc2240c23921252da7e52c0405895db89ccd"
+    },
+    "packaging/icons/A/32.png": {
+      "bytes": 1950,
+      "sha256": "4f1269a289fd558d39ec71336fcf8a2989ba9cce11ff5edf21dd2ee02f5393e5"
+    },
+    "packaging/icons/A/512.png": {
+      "bytes": 146734,
+      "sha256": "d5591f6ceebe3db19e0a5811fd35444a03fcf9bd0a07aca3a11376c79d52056a"
+    },
+    "packaging/icons/A/64.png": {
+      "bytes": 4816,
+      "sha256": "3021c3d85062d3d5369e75011364b38c549ba2b69d7c37f130e2d99a22c3d1b2"
+    },
+    "packaging/icons/A/AppIcon.icns": {
+      "bytes": 1101479,
+      "sha256": "a2687bc2a4402db166ef3b1c3d52f6f915ff24ded1b20b71d572b910c78cff9e"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_128x128.png": {
+      "bytes": 12614,
+      "sha256": "b335a8e2ac8d2cc0fa4a3d08be083b35194bb2cfe4808c86faa38fc72f0df6c5"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_128x128@2x.png": {
+      "bytes": 41065,
+      "sha256": "41e2eb07166489173111f77116decc2240c23921252da7e52c0405895db89ccd"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_16x16.png": {
+      "bytes": 738,
+      "sha256": "4330cd17d49b9b1c820739940a5afdc174751b1c123b42738b68a0df0ff6efb9"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_16x16@2x.png": {
+      "bytes": 1950,
+      "sha256": "4f1269a289fd558d39ec71336fcf8a2989ba9cce11ff5edf21dd2ee02f5393e5"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_256x256.png": {
+      "bytes": 41065,
+      "sha256": "41e2eb07166489173111f77116decc2240c23921252da7e52c0405895db89ccd"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_256x256@2x.png": {
+      "bytes": 146734,
+      "sha256": "d5591f6ceebe3db19e0a5811fd35444a03fcf9bd0a07aca3a11376c79d52056a"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_32x32.png": {
+      "bytes": 1950,
+      "sha256": "4f1269a289fd558d39ec71336fcf8a2989ba9cce11ff5edf21dd2ee02f5393e5"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_32x32@2x.png": {
+      "bytes": 4816,
+      "sha256": "3021c3d85062d3d5369e75011364b38c549ba2b69d7c37f130e2d99a22c3d1b2"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_512x512.png": {
+      "bytes": 146734,
+      "sha256": "d5591f6ceebe3db19e0a5811fd35444a03fcf9bd0a07aca3a11376c79d52056a"
+    },
+    "packaging/icons/A/AppIcon.iconset/icon_512x512@2x.png": {
+      "bytes": 355624,
+      "sha256": "a1c68379bb5ba1191b641513262a064fff3862c8fdb0caa178c01cc0b56a1bcf"
+    },
+    "packaging/icons/A/small.svg": {
+      "bytes": 1914,
+      "sha256": "5ffaa507ad1856d53dd5a92a3354ac93e77b6908a7e94c01fdbbcc24eaf08913"
+    },
+    "packaging/icons/A/source.svg": {
+      "bytes": 2065,
+      "sha256": "07d4794aefe56b39cbcadceac592ddbf8b05f2df007e53e10474606a6a142415"
+    },
+    "packaging/icons/AppIcon.icns": {
+      "bytes": 1101479,
+      "sha256": "a2687bc2a4402db166ef3b1c3d52f6f915ff24ded1b20b71d572b910c78cff9e"
+    },
+    "packaging/icons/B/1024.png": {
+      "bytes": 352518,
+      "sha256": "44ee25329e9e52d8ab9c9c17f9d2c4452c99365d369cee4ace321e440509ea87"
+    },
+    "packaging/icons/B/128.png": {
+      "bytes": 12913,
+      "sha256": "3d35ce32d5718be195a82a9de4a80e9b6f0a6fd862e8fc21947e3bf0e5e63385"
+    },
+    "packaging/icons/B/16.png": {
+      "bytes": 735,
+      "sha256": "dddb95d3249a3238554a6b4f3225ca94604b04de95401e2621646abf04be1dd6"
+    },
+    "packaging/icons/B/256.png": {
+      "bytes": 41550,
+      "sha256": "3cd435ee9a5a3033e4e03a392bc67e34cac60c9bde349acc0e6cf5f28fc104b7"
+    },
+    "packaging/icons/B/32.png": {
+      "bytes": 1959,
+      "sha256": "3cab3ac88441889f37512a4f5e6cecc80aa37685187c93dabab459eb52459988"
+    },
+    "packaging/icons/B/512.png": {
+      "bytes": 149156,
+      "sha256": "26bbda2cd7e868ca239c721cdebe5eb0cb417d575e6a4b61f30e88d64b7f6525"
+    },
+    "packaging/icons/B/64.png": {
+      "bytes": 4875,
+      "sha256": "f48eafc0cd091ebb6c130093076d2873bf5e20046891703b3c0dbf918e9907a3"
+    },
+    "packaging/icons/B/AppIcon.icns": {
+      "bytes": 1089121,
+      "sha256": "39a083d4e139d109c225a708aa980ab90be59315a0a96efe1bd9e9ef9aab9e17"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_128x128.png": {
+      "bytes": 12913,
+      "sha256": "3d35ce32d5718be195a82a9de4a80e9b6f0a6fd862e8fc21947e3bf0e5e63385"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_128x128@2x.png": {
+      "bytes": 41550,
+      "sha256": "3cd435ee9a5a3033e4e03a392bc67e34cac60c9bde349acc0e6cf5f28fc104b7"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_16x16.png": {
+      "bytes": 735,
+      "sha256": "dddb95d3249a3238554a6b4f3225ca94604b04de95401e2621646abf04be1dd6"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_16x16@2x.png": {
+      "bytes": 1959,
+      "sha256": "3cab3ac88441889f37512a4f5e6cecc80aa37685187c93dabab459eb52459988"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_256x256.png": {
+      "bytes": 41550,
+      "sha256": "3cd435ee9a5a3033e4e03a392bc67e34cac60c9bde349acc0e6cf5f28fc104b7"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_256x256@2x.png": {
+      "bytes": 149156,
+      "sha256": "26bbda2cd7e868ca239c721cdebe5eb0cb417d575e6a4b61f30e88d64b7f6525"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_32x32.png": {
+      "bytes": 1959,
+      "sha256": "3cab3ac88441889f37512a4f5e6cecc80aa37685187c93dabab459eb52459988"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_32x32@2x.png": {
+      "bytes": 4875,
+      "sha256": "f48eafc0cd091ebb6c130093076d2873bf5e20046891703b3c0dbf918e9907a3"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_512x512.png": {
+      "bytes": 149156,
+      "sha256": "26bbda2cd7e868ca239c721cdebe5eb0cb417d575e6a4b61f30e88d64b7f6525"
+    },
+    "packaging/icons/B/AppIcon.iconset/icon_512x512@2x.png": {
+      "bytes": 352518,
+      "sha256": "44ee25329e9e52d8ab9c9c17f9d2c4452c99365d369cee4ace321e440509ea87"
+    },
+    "packaging/icons/B/small.svg": {
+      "bytes": 1542,
+      "sha256": "1f154312c522f91503f823ecd2ae30e04fb7c5c3172bfb2d616490adc1813b2b"
+    },
+    "packaging/icons/B/source.svg": {
+      "bytes": 1693,
+      "sha256": "e1e4fd23dc2358cbda8b4d5ba39e60f4bb0798f0032990378cd56c84450ab4d8"
+    },
+    "packaging/icons/C/1024.png": {
+      "bytes": 274323,
+      "sha256": "da7cbb695e9db7fcda6bdc3d68120bed4f94136c70c7eba4a767d92e99e499d9"
+    },
+    "packaging/icons/C/128.png": {
+      "bytes": 11629,
+      "sha256": "ff766fdd54e7f68671a2fecde2ac02fc562b54dc8bff7156cfcc210e874aaeee"
+    },
+    "packaging/icons/C/16.png": {
+      "bytes": 660,
+      "sha256": "1f4827efe5736109a36e5ed02f7243b5d92a62a9e62d1879420750198af63662"
+    },
+    "packaging/icons/C/256.png": {
+      "bytes": 33571,
+      "sha256": "b63b6ae55972527618b1e2855f25c44d8696f1815dcdfebbea821ddc1ddc0e15"
+    },
+    "packaging/icons/C/32.png": {
+      "bytes": 1651,
+      "sha256": "f80f682193bff18cfadf0ff13f8ef1a1924bdfc9596de8c285ae80aa10717b3f"
+    },
+    "packaging/icons/C/512.png": {
+      "bytes": 113644,
+      "sha256": "7dba17e91917fe4b42b934be4e5ebb0f771a3962e30244438b6687f393c10dd8"
+    },
+    "packaging/icons/C/64.png": {
+      "bytes": 4232,
+      "sha256": "0784dd7634f5786d2ca89a55bec2e2d3253606974f0cbed6b1e4bce97d9e754e"
+    },
+    "packaging/icons/C/AppIcon.icns": {
+      "bytes": 879606,
+      "sha256": "ea12db0cbbef1f4c6e1303fb94e856774729c62fc43e2101a74b53c2974039da"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_128x128.png": {
+      "bytes": 11629,
+      "sha256": "ff766fdd54e7f68671a2fecde2ac02fc562b54dc8bff7156cfcc210e874aaeee"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_128x128@2x.png": {
+      "bytes": 33571,
+      "sha256": "b63b6ae55972527618b1e2855f25c44d8696f1815dcdfebbea821ddc1ddc0e15"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_16x16.png": {
+      "bytes": 660,
+      "sha256": "1f4827efe5736109a36e5ed02f7243b5d92a62a9e62d1879420750198af63662"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_16x16@2x.png": {
+      "bytes": 1651,
+      "sha256": "f80f682193bff18cfadf0ff13f8ef1a1924bdfc9596de8c285ae80aa10717b3f"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_256x256.png": {
+      "bytes": 33571,
+      "sha256": "b63b6ae55972527618b1e2855f25c44d8696f1815dcdfebbea821ddc1ddc0e15"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_256x256@2x.png": {
+      "bytes": 113644,
+      "sha256": "7dba17e91917fe4b42b934be4e5ebb0f771a3962e30244438b6687f393c10dd8"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_32x32.png": {
+      "bytes": 1651,
+      "sha256": "f80f682193bff18cfadf0ff13f8ef1a1924bdfc9596de8c285ae80aa10717b3f"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_32x32@2x.png": {
+      "bytes": 4232,
+      "sha256": "0784dd7634f5786d2ca89a55bec2e2d3253606974f0cbed6b1e4bce97d9e754e"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_512x512.png": {
+      "bytes": 113644,
+      "sha256": "7dba17e91917fe4b42b934be4e5ebb0f771a3962e30244438b6687f393c10dd8"
+    },
+    "packaging/icons/C/AppIcon.iconset/icon_512x512@2x.png": {
+      "bytes": 274323,
+      "sha256": "da7cbb695e9db7fcda6bdc3d68120bed4f94136c70c7eba4a767d92e99e499d9"
+    },
+    "packaging/icons/C/small.svg": {
+      "bytes": 1760,
+      "sha256": "2c300b7c915768d34fb4ea22700bf72541d39fac7eaca0551b8726c0b02ff6ce"
+    },
+    "packaging/icons/C/source.svg": {
+      "bytes": 1974,
+      "sha256": "995a21087821badb0ca52b71c875ebe5aed9e9246aa34ff97d433e44eefe7dc1"
+    },
+    "packaging/icons/selected.svg": {
+      "bytes": 2065,
+      "sha256": "07d4794aefe56b39cbcadceac592ddbf8b05f2df007e53e10474606a6a142415"
+    }
+  }
+}

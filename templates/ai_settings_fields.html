@@ -1,6 +1,6 @@
 <label>AI 整理方式
   <select name="provider" id="ai-provider">
-    {% for item in providers %}<option value="{{ item.id }}"{% if ai_config.provider == item.id %} selected{% endif %}{% if not item.path and item.id in ['codex','antigravity','codebuddy','claude'] %} disabled{% endif %}>{{ item.label }}{% if not item.available and item.id in ['codex','antigravity','codebuddy','claude'] %}（不可用{% if item.reason %}：{{ item.reason }}{% endif %}）{% endif %}</option>{% endfor %}
+    {% for item in providers %}<option value="{{ item.id }}"{% if ai_config.provider == item.id %} selected{% endif %}{% if not item.path and item.id in ['codex','antigravity','codebuddy','claude'] %} disabled{% endif %}>{{ item.label }}{% if item.id in ['codex','antigravity','codebuddy','claude'] %}（{{ item.status }}）{% endif %}</option>{% endfor %}
   </select>
 </label>
 <details><summary>各 AI 方式的设置教程</summary><div class="actions">
@@ -15,7 +15,17 @@
 <label>模型名称（可选）<input name="model" value="{{ ai_config.model or '' }}" maxlength="150" placeholder="使用所选服务的默认模型" autocomplete="off"></label>
 <label>API 密钥<input name="api_key" type="password" value="" autocomplete="new-password" maxlength="1024"><small>仅 API 接口需要。密钥只保存到 macOS 钥匙串，不写入档案数据库。{% if key_saved %} 已有保存的密钥；留空可继续使用。{% endif %}</small></label>
 {% if key_saved %}<label class="checkbox"><input type="checkbox" name="delete_key" value="1">删除当前接口已保存的密钥</label>{% endif %}
-<details><summary>本机客户端检测结果</summary><ul>{% for item in providers if item.id in ['codex','antigravity','codebuddy','claude'] %}<li>{{ item.label }}：{{ '已检测到' if item.available else '不可用' }}{% if item.reason %}：{{ item.reason }}{% endif %}{% if item.id == 'codebuddy' %}；客户端调用未实测{% endif %}</li>{% endfor %}</ul></details>
+<section class="cli-status-list" aria-labelledby="cli-status-title">
+<h3 id="cli-status-title">本机客户端检测结果</h3>
+<p>先确认安装与登录，再测试连接。检查状态不会发送任何档案；测试连接只发送内置虚构报告。</p>
+{% for item in providers if item.id in ['codex','antigravity','codebuddy','claude'] %}
+<article class="cli-status-card" data-provider="{{ item.id }}" data-state="{{ item.state }}">
+<div class="cli-status-heading"><strong>{{ item.label }}</strong><span class="cli-state cli-state-{{ item.state }}">{{ item.status }}</span></div>
+{% if item.reason %}<p>{{ item.reason }}</p>{% endif %}<p>{{ item.next_step }}</p>
+<a href="{{ tutorial_url('ai.' + item.id) }}" target="_blank" rel="noopener">查看教程 →</a>
+</article>{% endfor %}
+<p><button type="submit" class="button secondary" name="action" value="refresh_detection">重新检测客户端</button></p>
+</section>
 {% if test_result %}<div class="alert {{ 'success' if test_result.ok else 'error' }}" role="status">{{ test_result.message }}</div>{% endif %}
 
 <section id="organizing-instructions" class="stack">

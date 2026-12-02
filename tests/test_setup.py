@@ -193,10 +193,11 @@ class SetupTests(unittest.TestCase):
         self.complete_setup()
         detected = [{"id": "off", "label": "关闭", "available": True, "reason": ""},
                     {"id": "antigravity", "label": "Antigravity CLI", "available": False,
-                     "reason": "检测到全局扩展，已禁用"}]
+                     "reason": "检测到全局扩展，已禁用", "state": "disabled", "status": "被隔离策略禁用"}]
         with patch.object(ai_providers, "detect", return_value=detected):
             page = self.client.get("/settings").get_data(as_text=True)
-        self.assertIn("不可用：检测到全局扩展，已禁用", page)
+        self.assertIn("被隔离策略禁用", page)
+        self.assertIn("检测到全局扩展，已禁用", page)
         self.assertNotIn("未安装", page)
 
     def test_installed_blocked_client_can_test_but_cannot_be_saved(self):

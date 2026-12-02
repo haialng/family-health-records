@@ -110,3 +110,17 @@ API 请求的系统消息附带完整 JSON Schema，任务提示词包含虚构�
 建议表是选择提示，不自动替换已有模型。DeepSeek 可手动填写 `deepseek-flash`，Kimi 可手动填写 `kimi-k3.1-pro`，账号是否支持要先测试；旧兼容默认仍保留。Kimi K3 的 temperature 固定为 1，程序对 Kimi 和自定义接口不强制 temperature；本机模型及旧 `deepseek-chat` 使用 0。Antigravity 建议 Gemini 4 Hydrogen / medium，实际模型标识以 `agy models` 为准；CodeBuddy 建议账号支持时选 `sonnet`，本机未安装所以没有真实调用成绩。
 
 核对依据：[DeepSeek 模型表](https://api-docs.deepseek.com/quick_start/pricing/)、[Kimi 参数限制](https://platform.kimi.com/docs/api/models-overview)、[Antigravity 模型](https://antigravity.google/docs/models)、[CodeBuddy 参数](https://www.codebuddy.ai/docs/cli/cli-reference)。
+
+## 0.4.2 CLI 发现、环境和状态
+
+实现位于 `ai_providers/cli_discovery.py`。先汇集当前 PATH、用户 `.local/bin`、`.npm-global/bin`、Homebrew 与 `/usr/local/bin`，以及 Spotlight `mdfind` 按 Bundle ID 返回的应用中的已知 CLI 相对路径。Codex 包含 `com.openai.codex`、`com.openai.chat`、`com.openai.chatgpt`；Claude、Antigravity、CodeBuddy/WorkBuddy 也有 Bundle ID 与专用 CLI 路径白名单。绝不把桌面 GUI 启动程序当作 CLI。实际已核对的本机桌面版本中只有 Codex 附带可用的独立 CLI；其他桌面软件不保证带命令行。`重新检测` 会清除桌面定位缓存。
+
+对候选读取文件头以优先原生 Mach-O/ELF，再逐个在新临时目录运行 `--version`；不能启动或不返回版本号的候选跳过。Codex 还检查 `exec --help` 是否提供必需的隔离及结构化参数，并优先选已确认登录的候选；就绪状态相同时优先原生。原生候选之间按发现顺序，脚本候选之间保持原有 PATH 优先；不自动升级或修改用户安装。发现与启动计入同一个整理期限，超时终止自己的整个进程组。
+
+Node.js 从 PATH、固定安装目录和常见 nvm/Volta/fnm 目录查找，优先原生解释器，逐个运行 `--version` 验证并在失败时回退，解析真实路径，将其目录加到子进程 PATH 前部，再补普通 CLI 目录。保留当前用户环境以复用登录，移除 CodeBuddy 隐式环境文件入口及 Node.js 的隐式 preload 配置 `NODE_OPTIONS`/`NODE_PATH`；不读取或修改 shell 配置。
+
+Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 存在，才执行它；旧 Claude 仅在安全参数齐全时进行 SDK `initialize` 控制握手，关闭工具、Hooks、MCP、会话保存及非必要流量，外部代理指向不可达回环地址，不发送 user 消息，也不读取/记录账户、组织或凭据值。只保留已知认证来源的布尔状态。AgY/CodeBuddy 没有已确认的无副作用认证状态命令时，按无法安全验证的检测策略暂归「被隔离策略禁用」，明确写出「尚未确认登录」原因，不宣称已证实未登录；允许虚构报告测试连接，成功后在当前应用进程内保留 5 分钟连接回执，可据此保存选择。回执不落盘、不跨应用重启，也不能覆盖已明确未登录或全局扩展隔离禁用的状态。
+
+四种 CLI 状态由明确文字和颜色共同呈现：`not_installed`、`not_logged_in`、`ready`、`disabled`。`disabled` 包含全局扩展隔离失败或无法安全启动的原因。存在登录信息只证明本地认证状态，不验证令牌有效期、网络、模型权限或额度；`test_connection` 才发固定虚构报告，返回 success/not_logged_in/timeout/quota_exceeded/failed。已安装但未登录仍可保存选择，实际调用不会绕过认证或隔离限制。
+
+命令依据：[OpenAI 官方认证说明](https://learn.chatgpt.com/docs/auth?surface=cli)、[Claude CLI](https://code.claude.com/docs/en/cli-reference)、[Claude SDK 初始化结构](https://code.claude.com/docs/en/agent-sdk/typescript#sdkcontrolinitializeresponse)。本机旧版兼容结果与双 Codex 虚构病历实测保存在本轮执行记录中。

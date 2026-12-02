@@ -1,9 +1,13 @@
 {% extends 'base.html' %}
 {% block title %}首次设置 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='documentation.css', v=ui_version) }}">{% endblock %}
 {% block content %}
+<div class="documentation-settings">
 <section class="panel setup-panel">
 <h1>首次设置</h1>
-<p class="muted">1 建管理员 → 2 添加家人 → 3 选择 AI → 4 存放与备份 → 完成</p>
+<ol class="setup-progress" aria-label="首次设置进度">
+{% for key,label in [('admin','建管理员'),('family','添加家人'),('ai','选择 AI'),('storage','存放与备份'),('done','完成')] %}<li{% if step == key %} aria-current="step"{% endif %}>{{ label }}</li>{% endfor %}
+</ol>
 {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
 {% if step == 'family' %}
 <h2>添加家人</h2><p><a class="button secondary tutorial-link" href="{{ tutorial_url('setup.family') }}" target="_blank" rel="noopener">查看教程</a></p><p>可以先建立档案，之后在「家人与账号」中开通登录账号；也可以跳过。</p>
@@ -22,4 +26,5 @@
 <div class="actions"><a class="button primary" href="{{ url_for('home') }}">进入家庭档案</a><a class="button secondary" href="{{ url_for('settings_center') }}">进入设置中心</a></div>
 {% endif %}
 </section>
+</div>
 {% endblock %}
