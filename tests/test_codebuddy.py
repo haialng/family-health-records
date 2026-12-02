@@ -336,12 +336,63 @@ def test_model_sandbox_prevents_detached_posix_spawn(tmp_path):
     config={'codebuddy_profile':str(tmp_path/'data'/'ai'/'codebuddy-profile')}
     profile=cb.profile_path(config,True)
     script=tmp_path/'fake_cli.py'
-    script.write_text('import subprocess,sys,json\n'
+    script.write_text('#!'+str(Path(sys.executable).resolve())+'\nimport subprocess,sys,json\n'
         'try:\n p=subprocess.Popen([sys.executable,"-c","print(1)"],start_new_session=True)\n'
         'except PermissionError:\n print(json.dumps({"detached_spawn_denied":True}))\n'
         'else:\n p.wait();print(json.dumps({"detached_spawn_denied":False}))\n')
+    script.chmod(0o700)
     env=cb.child_environment(str(script),config,tmp_path)
-    command,_=cb.sandbox_command([str(Path(sys.executable).resolve()),str(script)],str(script),env,str(tmp_path),profile,no_fork=True)
+    command,_=cb.sandbox_command([str(script)],str(script),env,str(tmp_path),profile,no_fork=True)
     code,stdout,stderr,failure=cb.bounded_process(command,'',env,str(tmp_path),3)
     assert code==0 and not failure,(code,stderr,failure)
     assert json.loads(stdout)['detached_spawn_denied'] is True
+
+
+@pytest.mark.skipif(sys.platform!='darwin',reason='macOS sandbox npm entrypoint')
+def test_npm_node_symlink_runs_without_granting_bin_or_workspace_access(tmp_path):
+    node=cli.node_path()
+    if not node:
+        pytest.skip('Node.js unavailable')
+    repository=Path(__file__).resolve().parents[1]
+    with tempfile.TemporaryDirectory(prefix='.fictional-npm-cli-',dir=repository) as directory:
+        root=Path(directory)
+        package=root/'lib/node_modules/@fictional/cli';(package/'bin').mkdir(parents=True)
+        (package/'package.json').write_text('{}')
+        program=package/'bin/codebuddy'
+        canary=root/'private.txt';canary.write_text('fictional private canary')
+        auth=root/'.codebuddy/auth.info';auth.parent.mkdir();auth.write_text('fictional auth canary')
+        program.write_text('#!/usr/bin/env node\nconst fs=require("fs");\n'
+            'function denied(action){try{action();return false;}catch(e){return e.code==="EPERM"||e.code==="EACCES";}}\n'
+            'console.log(JSON.stringify({denied:denied(()=>fs.readFileSync('+json.dumps(str(canary))+')),'
+            'authDenied:denied(()=>fs.readFileSync('+json.dumps(str(auth))+')),'
+            'listingDenied:denied(()=>fs.readdirSync('+json.dumps(str(root))+')),argument:process.argv[2]}));\n')
+        program.chmod(0o700)
+        link=root/'bin/codebuddy';link.parent.mkdir();link.symlink_to(program)
+        config={'codebuddy_profile':str(tmp_path/'data/ai/codebuddy-profile')}
+        profile=cb.profile_path(config,True)
+        env=cb.child_environment(str(link),config,tmp_path)
+        for no_fork in (False,True):
+            command,_=cb.sandbox_command([str(link),'--version'],str(link),env,str(tmp_path),profile,no_fork=no_fork)
+            code,stdout,stderr,failure=cb.bounded_process(command,'',env,str(tmp_path),5)
+            assert code==0 and not failure,(code,stderr,failure)
+            assert json.loads(stdout)=={'denied':True,'authDenied':True,'listingDenied':True,'argument':'--version'}
+        for command in ([],['/usr/bin/true']):
+            with pytest.raises(cb.UnsafeProfile):
+                cb.sandbox_command(command,str(link),env,str(tmp_path),profile)
+
+
+def test_only_empty_official_plugin_scaffold_is_accepted(setup):
+    config=setup[1]
+    profile=cb.profile_path(config,True)
+    marketplaces=profile/'plugins/marketplaces';marketplaces.mkdir(parents=True)
+    assert cb.inspect_profile(config)==profile
+    for name in ('custom.json','extra-plugin'):
+        path=marketplaces/name
+        path.write_text('fictional plugin setting')
+        with pytest.raises(cb.UnsafeProfile):cb.inspect_profile(config)
+        path.unlink()
+    extra=profile/'plugins/custom';extra.mkdir()
+    with pytest.raises(cb.UnsafeProfile):cb.inspect_profile(config)
+    extra.rmdir()
+    marketplaces.rmdir();marketplaces.symlink_to(setup[0],target_is_directory=True)
+    with pytest.raises(cb.UnsafeProfile):cb.inspect_profile(config)

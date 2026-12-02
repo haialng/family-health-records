@@ -71,6 +71,13 @@ def inspect_profile(config, create=False):
     count = 0
     def denied(error):
         raise UnsafeProfile('专用目录无法完整检查，已拒绝运行。')
+    # Official CLI 2.188 creates this empty scaffold even with plugins disabled.
+    # Only the two exact, empty directories qualify; installed content does not.
+    plugins = root/'plugins'
+    marketplaces = plugins/'marketplaces'
+    empty_plugins = (plugins.is_dir() and not plugins.is_symlink() and
+                     all(child == marketplaces and child.is_dir() and not child.is_symlink()
+                         and not any(child.iterdir()) for child in plugins.iterdir()))
     for directory, dirs, files in os.walk(root, followlinks=False, onerror=denied):
         for name in dirs + files:
             if cli._timeout(.001) <= 0:
@@ -82,6 +89,8 @@ def inspect_profile(config, create=False):
             lower = name.lower()
             if path.is_symlink():
                 raise UnsafeProfile('专用登录目录包含符号链接，已拒绝运行。')
+            if empty_plugins and path in {plugins, marketplaces}:
+                continue
             if re.search(r'(^|[._-])(hooks?|plugins?|mcp|rules|skills|commands)([._-]|$)', lower) or lower in {'agents.md', 'codebuddy.md', 'models.json'}:
                 raise UnsafeProfile('专用目录出现 Hook、插件、MCP 或 rules 配置，已拒绝运行；请使用干净的专用登录目录。')
             if lower in {'.codebuddy.json', 'config.json'} and path.parent == root:
@@ -481,6 +490,11 @@ def sandbox_command(command, executable, env, cwd, profile, protected=(), no_for
         raise UnsafeProfile('本机缺少所需的文件访问隔离，已阻止 CodeBuddy 运行。')
     real_home = str(Path.home().resolve())
     program = Path(executable).resolve()
+    if not command or Path(command[0]).resolve() != program:
+        raise UnsafeProfile('沙箱启动入口与已核验的 CLI 不一致。')
+    # npm's bin link lives outside the allowed package. Execute its verified
+    # target so sandbox-exec need not traverse the denied bin directory.
+    command = [str(program), *command[1:]]
     # npm entrypoints need their containing package, never all of ~/.npm-global.
     package = program
     for ancestor in program.parents:
@@ -496,6 +510,11 @@ def sandbox_command(command, executable, env, cwd, profile, protected=(), no_for
         expression.append('(deny process-fork)')
     for path in [str(profile.resolve().parent.parent), *protected]:
         expression.append('(deny file-read* file-write* (subpath '+json.dumps(path)+'))')
+    # Node resolves its entrypoint with lstat on each ancestor. Exact metadata
+    # access permits that traversal without directory listings or file contents.
+    for parent in package.parents:
+        if parent == Path(real_home) or Path(real_home) in parent.parents:
+            expression.append('(allow file-read-metadata (literal '+json.dumps(str(parent))+'))')
     for path in sorted(allowed):
         expression.append('(allow file-read* (subpath '+json.dumps(path)+'))')
     for path in (str(profile.resolve()), str(Path(cwd).resolve())):
