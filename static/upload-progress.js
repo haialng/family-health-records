@@ -19,7 +19,9 @@ if (taskPanel) {
         state.textContent = task.error || "整理暂未完成，照片已保留，可以重试。";
         return;
       }
-      state.textContent = task.state === "queued" ? "已加入处理队列"
+      state.textContent = task.phase === "review" ? (task.state === "queued" ? "等待 AI 核对" : "AI 正在核对原件")
+        + " · 已完成 " + task.processed + "/" + task.total + " 份"
+        : task.state === "queued" ? "已加入处理队列"
         : task.phase === "grouping" ? "正在按原件整理资料分组"
         : "正在识别文字" + (task.total ? " · " + (task.processed || 0) + "/" + task.total : "");
     } catch {

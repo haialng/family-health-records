@@ -16,6 +16,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import app as health
+import archive_review
 import background_jobs as jobs
 import remote_access as remote
 from werkzeug.security import generate_password_hash
@@ -100,6 +101,10 @@ class CoreRegression(unittest.TestCase):
         payload = json.loads(job['payload'])
         if job['kind'] == 'upload':
             health.process_upload_job(self.path, job)
+        elif job['kind'] == archive_review.JOB_KIND:
+            with closing(health.open_db(self.path)) as db:
+                config = health.load_ai_config(db)
+            archive_review.process_batch(self.path, job, health.now, config=config)
         else:
             health.finish_ai_draft(self.path, payload['doc_id'], payload['version'], job)
 

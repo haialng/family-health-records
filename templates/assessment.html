@@ -3,14 +3,77 @@
 {% block title %}{{ person.name }}的健康评估 · {{ app_brand.app_name }}{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='assessment.css', v=ui_version) }}">{% endblock %}
 {% macro reminder_form(doc) %}
+{% set keep_existing_due = doc.reminder_at and doc.due_date and doc.due_date < today %}
 <form method="post" class="followup-form" action="{{ url_for('set_followup_reminder', member_id=person.id, doc_id=doc.id) }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="version" value="{{ doc.updated_at }}">
-  <label>复查日期<input type="date" name="date" min="{{ today }}" value="{{ doc.due_date if not doc.overdue else '' }}" required></label>
-  <label>提醒日期<input type="date" name="reminder_date" min="{{ today }}" value="{{ doc.reminder_at[:10] if doc.reminder_at else (doc.due_date if not doc.overdue else '') }}" required></label>
+  <label>复查日期<input type="date" name="date" min="{{ doc.due_date if keep_existing_due else today }}" value="{{ doc.due_date if keep_existing_due or doc.due_date >= today else '' }}" required></label>
+  <label>提醒日期<input type="date" name="reminder_date" min="{{ today }}" value="{{ doc.reminder_at[:10] if doc.reminder_at and not doc.overdue else (doc.due_date if doc.due_date >= today else '') }}" required></label>
   <label>提醒时间<input type="time" name="time" value="{{ doc.reminder_at[11:] if doc.reminder_at else doc.reminder_time }}" required></label>
   <button type="submit" class="button primary">{{ '保存提醒' if doc.reminder_at else '确认并设提醒' }}</button>
 </form>
+{% endmacro %}
+{% macro followup_cards(records) %}
+  <ul class="assessment-list">
+    {% for doc in records %}
+    <li>
+      <div class="assessment-card-head">
+        <h3>{{ doc.reminder_day or '日期待确认' }}</h3>
+        {% if doc.followup_done %}<span class="status done">已完成</span>{% elif doc.overdue %}<span class="status waiting">已到期</span>{% elif doc.reminder_at %}<span class="status done">已登记提醒</span>{% elif doc.reminder_day == today %}<span class="status waiting">今天跟进</span>{% else %}<span class="status waiting">待跟进</span>{% endif %}
+      </div>
+      {% if doc.reminder_at and doc.due_date and doc.due_date != doc.reminder_day %}<p class="assessment-meta">复查日期 {{ doc.due_date }}</p>{% endif %}
+      <p class="clinical-text">{{ doc.followup or (doc.suggestion.quote if doc.suggestion else doc.excerpt) or '原资料已记录随访日期，具体事项待核对。' }}</p>
+      {% if doc.suggestion and doc.suggestion.relative and doc.suggestion.date == doc.due_date and not doc.reminder_at and not doc.followup_done %}
+      <p class="muted">按资料日期 {{ doc.doc_date }} 推算，请核对医嘱。</p>
+      {% endif %}
+      <div class="assessment-actions">
+        <a class="text-link assessment-source" href="{{ url_for('detail', doc_id=doc.id, _anchor='original-report') }}">查看原资料</a>
+        {% if doc.followup or doc.followup_date %}
+        <form method="post" action="{{ url_for('set_followup', member_id=person.id, doc_id=doc.id) }}">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="version" value="{{ doc.updated_at }}">
+          <button type="submit" name="done" value="{{ '0' if doc.followup_done else '1' }}" class="button secondary">{{ '恢复待跟进' if doc.followup_done else '标为已完成' }}</button>
+        </form>
+        {% endif %}
+      </div>
+      {% if not doc.followup_done %}
+        {% if doc.reminder_at %}
+        <p class="reminder-scheduled">提醒时间 {{ doc.reminder_at|replace('T', ' ') }}（北京时间）</p>
+        {% if not doc.overdue %}
+        <a class="text-link assessment-source" href="{{ url_for('followup_calendar', member_id=person.id, doc_id=doc.id) }}">下载日历提醒</a>
+        {% endif %}
+        <details class="reminder-edit">
+          <summary>修改或取消提醒</summary>
+          {{ reminder_form(doc) }}
+          <form method="post" action="{{ url_for('set_followup_reminder', member_id=person.id, doc_id=doc.id) }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="version" value="{{ doc.updated_at }}">
+            <button type="submit" name="action" value="cancel" class="button secondary">取消提醒</button>
+          </form>
+        </details>
+        {% else %}
+          {{ reminder_form(doc) }}
+        {% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+{% endmacro %}
+{% macro measurement_dates(item, dates) %}
+  <div class="measurement-values">
+    {% for day, readings in dates %}
+    <div>
+      <p class="muted"><time datetime="{{ day }}">{{ day }}</time></p>
+      <div class="measurement-readings">
+        {% for reading in readings %}
+        <a class="measurement-link text-link" href="{{ url_for('detail', doc_id=reading.doc_id, _anchor='original-report') }}"
+           aria-label="查看{{ day }}的{{ item.name }}，{{ reading.value }} {{ item.unit }}原报告">{{ reading.value }}</a>
+        {% endfor %}
+      </div>
+      {% if readings|length > 1 %}<small>同日结果不同，请查看原报告</small>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
 {% endmacro %}
 {% block content %}
 <div class="assessment-page">
@@ -30,19 +93,13 @@
       {% for item in comparisons %}
       <li>
         <h3>{{ item.name }} <small>{{ item.unit }}</small></h3>
-        <div class="measurement-values">
-          {% for day, readings in item.dates %}
-          <div>
-            <p class="muted">{{ '本次' if loop.first else '上次' }} · <time datetime="{{ day }}">{{ day }}</time></p>
-            {% for reading in readings %}
-            <a class="measurement-link text-link" href="{{ url_for('detail', doc_id=reading.doc_id, _anchor='original-report') }}"
-               aria-label="查看{{ day }}的{{ item.name }}，{{ reading.value }} {{ item.unit }}原报告">{{ reading.value }}</a>
-            {% endfor %}
-            {% if readings|length > 1 %}<small>同日结果不同，请查看原报告</small>{% endif %}
-          </div>
-          {% endfor %}
-          {% if item.dates|length == 1 %}<div><p class="muted">还没有上次同单位结果</p></div>{% endif %}
-        </div>
+        {{ measurement_dates(item, item.dates) }}
+        {% if item.older_dates %}
+        <details class="measurement-history">
+          <summary>查看更早的 {{ item.older_dates|length }} 个检查日</summary>
+          {{ measurement_dates(item, item.older_dates) }}
+        </details>
+        {% endif %}
       </li>
       {% endfor %}
     </ul>
@@ -110,52 +167,18 @@
     <section class="panel assessment-followups" id="followups" aria-labelledby="assessment-followups">
       <div class="section-head"><h2 id="assessment-followups">复查提醒与待跟进</h2></div>
       {% if followups %}
-      <ul class="assessment-list">
-        {% for doc in followups %}
-        <li>
-          <div class="assessment-card-head">
-            <h3>{{ doc.due_date or '日期待确认' }}</h3>
-            {% if doc.followup_done %}<span class="status done">已完成</span>{% elif doc.overdue %}<span class="status waiting">已到期</span>{% elif doc.reminder_at %}<span class="status done">已登记提醒</span>{% elif doc.due_date == today %}<span class="status waiting">今天跟进</span>{% else %}<span class="status waiting">待跟进</span>{% endif %}
-          </div>
-          <p class="clinical-text">{{ doc.followup or (doc.suggestion.quote if doc.suggestion else doc.excerpt) or '原资料已记录随访日期，具体事项待核对。' }}</p>
-          {% if doc.suggestion and doc.suggestion.relative and doc.suggestion.date == doc.due_date and not doc.reminder_at and not doc.followup_done %}
-          <p class="muted">按资料日期 {{ doc.doc_date }} 推算，请核对医嘱。</p>
-          {% endif %}
-          <div class="assessment-actions">
-            <a class="text-link assessment-source" href="{{ url_for('detail', doc_id=doc.id, _anchor='original-report') }}">查看原资料</a>
-            {% if doc.followup or doc.followup_date %}
-            <form method="post" action="{{ url_for('set_followup', member_id=person.id, doc_id=doc.id) }}">
-              <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" name="version" value="{{ doc.updated_at }}">
-              <button type="submit" name="done" value="{{ '0' if doc.followup_done else '1' }}" class="button secondary">{{ '恢复待跟进' if doc.followup_done else '标为已完成' }}</button>
-            </form>
-            {% endif %}
-          </div>
-          {% if not doc.followup_done %}
-            {% if doc.reminder_at %}
-            <p class="reminder-scheduled">提醒时间 {{ doc.reminder_at|replace('T', ' ') }}（北京时间）</p>
-            {% if not doc.overdue %}
-            <a class="text-link assessment-source" href="{{ url_for('followup_calendar', member_id=person.id, doc_id=doc.id) }}">下载日历提醒</a>
-            {% endif %}
-            <details class="reminder-edit">
-              <summary>修改或取消提醒</summary>
-              {{ reminder_form(doc) }}
-              <form method="post" action="{{ url_for('set_followup_reminder', member_id=person.id, doc_id=doc.id) }}">
-                <input type="hidden" name="csrf" value="{{ csrf }}">
-                <input type="hidden" name="version" value="{{ doc.updated_at }}">
-                <button type="submit" name="action" value="cancel" class="button secondary">取消提醒</button>
-              </form>
-            </details>
-            {% else %}
-              {{ reminder_form(doc) }}
-            {% endif %}
-          {% endif %}
-        </li>
-        {% endfor %}
-      </ul>
-      <p class="followup-calendar-help">下载并导入手机日历后，才能在网页关闭时收到通知。改期或取消后，请同步修改已导入的日历事项。</p>
+      {{ followup_cards(followups) }}
       {% else %}
-      <p class="assessment-empty">暂无已确认的复查或随访安排。可以在对应的病历或报告中补填医嘱和日期。</p>
+      <p class="assessment-empty">暂无即将到来的复查提醒。</p>
+      {% endif %}
+      {% if other_followups %}
+      <details class="reminder-edit">
+        <summary>查看其余 {{ other_followups|length }} 条跟进</summary>
+        {{ followup_cards(other_followups) }}
+      </details>
+      {% endif %}
+      {% if followups or other_followups %}
+      <p class="followup-calendar-help">下载并导入手机日历后，才能在网页关闭时收到通知。改期或取消后，请同步修改已导入的日历事项。</p>
       {% endif %}
     </section>
 

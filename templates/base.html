@@ -29,14 +29,17 @@
   ('cost', '费用', 'receipt', url_for('expenses', member=active_member)),
   ('insurance', '保险', 'shield', url_for('insurance_home', member=active_member))
 ] %}
-{% set active_tab = 'insurance' if request.endpoint in ['insurance_home', 'insurance_detail'] else 'assessment' if request.endpoint == 'assessment' else 'summary' if request.endpoint == 'care_summary' else 'cost' if nav == 'expenses' else 'album' if nav in ['archive', 'home'] and request.endpoint not in ['assessment', 'care_summary'] else '' %}
+{% set active_tab = 'insurance' if request.endpoint in ['insurance_home', 'insurance_detail'] else 'assessment' if request.endpoint in ['assessment', 'assessment_question'] else 'summary' if request.endpoint == 'care_summary' else 'cost' if nav == 'expenses' else 'album' if nav in ['archive', 'home'] else '' %}
+{% set switch_section = active_tab or ('upload' if nav == 'upload' else request.endpoint if request.endpoint in ['family', 'family_admin'] else 'album') %}
 <header class="site-header">
   <div class="site-header-inner">
-    <form method="get" action="{{ url_for('insurance_home' if active_tab == 'insurance' else 'archive') }}" class="profile-switch" data-auto-submit>
+    <form method="get" action="{{ url_for('switch_member') }}" class="profile-switch" data-auto-submit>
+      <input type="hidden" name="section" value="{{ switch_section }}">
+      {% if switch_section == 'upload' and (policy_hint or request.args.get('type') == 'policy') %}<input type="hidden" name="type" value="policy">{% endif %}
       <span class="profile-initial" aria-hidden="true">{{ navigation_person.name[0] if navigation_person else '家' }}</span>
       <label class="sr-only" for="navigation-member">选择家人的档案</label>
       <select id="navigation-member" name="member">
-        <option value=""{% if not navigation_person %} selected{% endif %}>全家</option>
+        {% if active_tab not in ['assessment', 'summary'] %}<option value=""{% if not navigation_person %} selected{% endif %}>全家</option>{% endif %}
         {% for person in navigation_people %}<option value="{{ person.id }}"{% if person.id == active_member %} selected{% endif %}>{{ person.name }}</option>{% endfor %}
       </select>
       <button class="icon-button" type="submit" data-filter-submit aria-label="查看选中家人的档案">{{ icon('right') }}</button>

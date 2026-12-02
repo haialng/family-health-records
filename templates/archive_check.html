@@ -1,0 +1,30 @@
+{% if archive_check %}
+  {% if archive_check.reviewed_at %}
+    <details class="confirmed-ai-review"{% if archive_check.result.notes %} open{% endif %}>
+      <summary>{{ '原件识别情况' if archive_check.result.unreadable else 'AI 核对记录' }} · {{ archive_check.reviewed_at[:10] }}</summary>
+      {% if archive_check.result.abnormal_status == 'none_visible' %}
+        <p>可读原文中未提取到明确异常结果。</p>
+      {% endif %}
+      {% for note in archive_check.result.notes %}<p>{{ note }}</p>{% endfor %}
+      {% if archive_check.result.unreadable_pages %}
+        <p>
+        {% for page in archive_check.result.unreadable_pages %}
+          {% set source = photos[page - 1] if request.endpoint == 'detail' else none %}
+          {% set label = '原 PDF 第 ' ~ source.pdf_page ~ ' 页' if source and source.pdf_page else '第 ' ~ page ~ ' 页' %}
+          {% if source %}<a class="text-link" href="#original-page-{{ page }}">{{ label }}</a>{% else %}{{ label }}{% endif %}{% if not loop.last %}、{% endif %}
+        {% endfor %}
+        </p>
+      {% endif %}
+      {% if archive_check.result.unresolved_excerpts %}
+        <p>原件中未能核实的片段</p>
+        <ul>{% for excerpt in archive_check.result.unresolved_excerpts %}<li class="preserve">{{ excerpt }}</li>{% endfor %}</ul>
+      {% endif %}
+      {% if archive_check.result.abnormal_findings %}
+        <p class="preserve">{{ archive_check.result.abnormal_findings }}</p>
+      {% endif %}
+      {% if request.endpoint == 'detail' %}<a class="text-link" href="#original-report">查看原件</a>{% endif %}
+    </details>
+  {% else %}
+    <p class="muted" role="status">{{ 'AI 正在审查原件' if archive_check.state == 'running' else 'AI 审查等待重试' if archive_check.state == 'failed' else 'AI 审查已排队' }}。{% if archive_check.automatic and archive_check.state == 'failed' %}<a class="text-link" href="{{ url_for('upload_progress', job_id=archive_check.run_id[7:]) }}">查看重试</a>{% endif %}</p>
+  {% endif %}
+{% endif %}

@@ -30,8 +30,10 @@ MAX_CONFIG = 128 * 1024
 ISSUES_URL = 'https://github.com/haialng/family-health-records/issues/new'
 EVENTS = set('startup shutdown migration upgrade service_start service_stop service_error ai_detect ai_call ai_test ocr backup job uncaught_exception flask_exception diagnostics_export login startup_setting power'.split())
 EVENTS.update('unhandled_exception application ai_detection background_service background_job cloud_sync cloud_backup inbox_scan care_pdf power_assertion remote_autostart remote_service tunnel maintenance remote_watchdog upgrade_prepare upgrade_rollback upgrade_migrate upgrade_commit'.split())
+EVENTS.add('archive_review')
 STATUSES = set('success error started stopped enabled disabled ready available installed not_installed not_logged_in auth_required timeout quota format_error blocked unknown pending unavailable skipped invalid failed cancelled running configured off cli_error unsafe_profile isolation_unavailable detected needs_test authenticated permission_denied missing'.split())
 STATUSES.update('starting stopping'.split())
+STATUSES.update('archive_applied archive_unreadable archive_source_changed archive_lease_lost archive_incomplete archive_retry archive_unassigned archive_disabled archive_no_work archive_review_failed'.split())
 SERVICES = set('local remote tunnel startup backup sync power ai ocr app jobs desktop cloudflare tailscale codex claude antigravity codebuddy deepseek kimi custom ollama lmstudio off'.split())
 SERVICES.update('database http maintenance upgrade'.split())
 CONFIG_KEYS = {'ai_config', 'backup_config', 'cloud_config', 'outside_config', 'remote_config', 'lan_enabled', 'desktop_login_enabled', 'power_prevent_sleep', 'tutorial_offline_only', 'setup_step'}

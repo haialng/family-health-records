@@ -8,7 +8,7 @@
 
 ## 品牌与发布配置
 
-品牌、版本与发布地址以 `packaging/brand.json` 为准。当前仓库为 [haialng/family-health-records](https://github.com/haialng/family-health-records)，源码版本为 0.4.2（本轮仅本地构建，公开版本仍为 0.4.1），Bundle ID 为 `io.github.haialng.familyhealthrecords`。`tutorial_base_url` 继续留空，应用提供离线教程；网站上线后另发新版。
+品牌、版本与发布地址以 `packaging/brand.json` 为准。当前仓库为 [haialng/family-health-records](https://github.com/haialng/family-health-records)，源码版本为 0.5.1，Bundle ID 为 `io.github.haialng.familyhealthrecords`。`tutorial_base_url` 继续留空，应用提供离线教程；网站上线后另发新版。
 
 `update_url` 使用 GitHub Releases latest API，读取 `tag_name` 中的版本。只有管理员在本机点击「检查更新」才访问，不随页面打开或应用启动查询。ZIP 与 `.zip.sha256` 使用 latest Release 下的固定文件名。
 

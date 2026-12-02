@@ -92,6 +92,83 @@ class Grouping(unittest.TestCase):
         self.assertEqual([len(g["photos"]) for g in groups], [2, 1])
         self.assertEqual([g["visit"] for g in groups], [1, 1])
 
+    def test_same_pdf_distinct_dated_visits_with_continuations(self):
+        photos = [
+            photo(0, clinical(extra="报告编号：R001\n第1页"), pdf_sha="PDF", pdf_page=1),
+            photo(1, "报告编号：R001\n第2页\n报告日期：2026-11-03", pdf_sha="PDF", pdf_page=2),
+            photo(2, clinical(day="2026-11-02", extra="报告编号：R001\n第1页"), pdf_sha="PDF", pdf_page=3),
+        ]
+        groups = bg.organize(photos, use_ai=False)
+        self.assertEqual([group["date"] for group in groups], ["2026-11-01", "2026-11-02"])
+        self.assertEqual([[item["pdf_page"] for item in group["photos"]] for group in groups], [[1, 2], [3]])
+        self.assertEqual([group["visit"] for group in groups], [1, 2])
+
+    def test_same_page_split_requires_independent_clinical_sections(self):
+        first = clinical(day="2026-11-01")
+        second = clinical(day="2026-11-10")
+        split = bg.split_pdf_page_text(first + second)
+        self.assertEqual(split, [("2026-11-01", first), ("2026-11-10", second)])
+        unresolved = first + "检验报告\n检查日期：2026-11-10"
+        self.assertEqual(bg.split_pdf_page_text(unresolved), [])
+        groups = bg.organize([photo(0, unresolved, pdf_sha="PDF", pdf_page=1)], use_ai=False)
+        self.assertEqual(groups[0]["review"], bg.REVIEW_DATES)
+        self.assertEqual(groups[0]["date"], "")
+
+    def test_pdf_date_uses_repeated_header_pagination_and_survives_ai_split(self):
+        dated = clinical(extra="第1页 共2页")
+        undated = clinical(day="", extra="第2页 共2页").replace("就诊日期：\n", "")
+        photos = [photo(0, dated, pdf_sha="PDF", pdf_page=1),
+                  photo(1, undated, pdf_sha="PDF", pdf_page=2)]
+        proposal = {"groups": [{"pages": [0], "kind": "record", "visit": 1, "review": False},
+                               {"pages": [1], "kind": "record", "visit": None, "review": False}]}
+        with patch.object(codex_ai, "structured", return_value=proposal) as structured:
+            groups = bg.organize(photos, use_ai=True)
+        self.assertEqual([(g["photos"], g["date"]) for g in groups], [(photos, "2026-11-01")])
+        metadata = structured.call_args.args[0]["pages"][1]["metadata"]
+        self.assertEqual(metadata["pdf_context"], "consecutive_printed_pages")
+        self.assertEqual(metadata["pdf_date"], "2026-11-01")
+        self.assertNotIn("date", metadata)
+
+    def test_pdf_first_page_can_use_a_later_unambiguous_date(self):
+        undated = clinical(day="", extra="报告编号：R739").replace("就诊日期：\n", "")
+        dated = clinical(day="2026-11-09", extra="报告编号：R739")
+        photos = [photo(0, undated, pdf_sha="PDF", pdf_page=1), photo(1, dated, pdf_sha="PDF", pdf_page=2)]
+        groups = bg.organize(photos, use_ai=False)
+        self.assertEqual([(g["photos"], g["date"]) for g in groups], [(photos, "2026-11-09")])
+
+    def test_pdf_does_not_assign_an_undated_page_with_conflicting_or_weak_context(self):
+        dated = clinical(extra="报告编号：R045\n第1页")
+        later = clinical(day="2026-11-02", extra="报告编号：R045\n第3页")
+        ambiguous = "报告编号：R045\n第2页\n处理意见：复查"
+        for undated in (ambiguous, "无明确内容", "报告编号：R099\n第2页\n处理意见：复查",
+                        clinical(day="", extra="第1页").replace("就诊日期：\n", "")):
+            with self.subTest(undated=undated):
+                photos = [photo(i, text, pdf_sha="PDF", pdf_page=i + 1)
+                          for i, text in enumerate((dated, undated, later))]
+                groups = bg.organize(photos, use_ai=False)
+                self.assertEqual([(g["photos"], g["date"]) for g in groups],
+                                 [([photos[0]], "2026-11-01"), ([photos[1]], ""), ([photos[2]], "2026-11-02")])
+        other_patient = clinical(patient="虚构乙", extra="报告编号：R045\n第3页")
+        photos = [photo(i, text, pdf_sha="PDF", pdf_page=i + 1)
+                  for i, text in enumerate((dated, ambiguous, other_patient))]
+        groups = bg.organize(photos, use_ai=False)
+        self.assertEqual([g["date"] for g in groups], ["2026-11-01", "", "2026-11-01"])
+        self.assertEqual(groups[1]["photos"], [photos[1]])
+        other_pdf = [photo(0, dated, pdf_sha="PDF1", pdf_page=1),
+                     photo(1, "处理意见：复查", pdf_sha="PDF2", pdf_page=2)]
+        self.assertEqual([g["date"] for g in bg.organize(other_pdf, use_ai=False)], ["2026-11-01", ""])
+
+    def test_pdf_same_page_retains_clear_undated_section_on_its_dated_original(self):
+        first = clinical(day="2026-11-01", extra="报告编号：R045\n第1页 共2页\n")
+        continuation = clinical(day="", extra="报告编号：R045\n第2页 共2页\n").replace("就诊日期：\n", "")
+        later = clinical(day="2026-11-12", extra="报告编号：R067\n第1页")
+        self.assertEqual(bg.split_pdf_page_text(first + continuation + later),
+                         [("2026-11-01", first + continuation), ("2026-11-12", later)])
+        repeated_date = continuation.replace("诊断：", "就诊日期：2026-11-01\n诊断：")
+        self.assertEqual(bg.split_pdf_page_text(first + repeated_date + later),
+                         [("2026-11-01", first + repeated_date), ("2026-11-12", later)])
+        self.assertEqual(bg.split_pdf_page_text(first + continuation.replace("R045", "R046") + later), [])
+
     def test_policy_pdf_unlabelled_continuation_and_new_opener(self):
         photos = [photo(0, "保险合同\n保单号：P001", pdf_sha="PDF", pdf_page=1),
                   photo(1, "保险责任的约定内容", pdf_sha="PDF", pdf_page=2),

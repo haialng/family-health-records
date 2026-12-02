@@ -46,7 +46,7 @@ class CarePdfTests(unittest.TestCase):
         self.assertEqual(len(set(files)), 4)
         self.assertEqual(files[0], "虚构妈妈-复诊汇总.pdf")
         text = text_of(self.root / "cloud" / "复诊汇总" / files[0])
-        for expected in ("虚构妈妈", "医院＋科室", "异常检查结果", "处理方案", "虚构诊断1", "虚构诊断2"):
+        for expected in ("虚构妈妈", "机构／科室", "异常检查结果", "处理方案", "虚构诊断1", "虚构诊断2"):
             self.assertIn(expected, text)
         self.assertLess(text.index("2025-01-02"), text.index("2026-11-25"))
         self.assertNotIn("虚构诊断3", text)
@@ -57,6 +57,17 @@ class CarePdfTests(unittest.TestCase):
         font = PdfReader(self.root / "cloud" / "复诊汇总" / files[0]).pages[0]["/Resources"]["/Font"]
         descriptors = [value.get_object().get("/FontDescriptor") for value in font.values()]
         self.assertTrue(any(d and d.get_object().get("/FontFile2") for d in descriptors), "Chinese TrueType font must be embedded")
+
+    def test_screening_issuer_does_not_add_missing_department(self):
+        database = self.database()
+        with sqlite3.connect(database) as db:
+            db.execute("""INSERT INTO documents(id,member_id,uploader,created_at,updated_at,confirmed_at,kind,doc_date,title,ocr_text)
+                VALUES(5,1,1,'2026-11-22','2026-11-22','2026-11-22','checkup','2026-11-22','体检报告','虚构健康体检 体检报告书')""")
+        output = self.root / "screening"
+        exported = care_pdf.export_care_summaries(database, output)
+        contents = text_of(output / exported[0]["file"])
+        self.assertIn("虚构健康体检", contents)
+        self.assertNotIn("科室待补充", contents)
 
     def test_maximum_fields_chinese_and_continuous_ascii_paginate_without_loss(self):
         target = self.root / "long.pdf"

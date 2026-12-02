@@ -29,6 +29,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
 import assessment as health
+import archive_review
 import background_jobs as jobs
 import batch_grouping
 import ai_providers
@@ -44,10 +45,11 @@ import lan_access
 from care_export import CARE_SUMMARY_COLUMNS, care_summary_workbook
 from duplicate_detection import closest_photo, page_text
 from health_tracking import (
-    clean_measurements, display_measurements, extract_measurements, followup_excerpt,
+    ABNORMAL_TABLE_ROW, clean_measurements, describe_abnormal_findings, display_measurements,
+    extract_measurements, followup_excerpt,
     followup_suggestion, reminder_calendar,
 )
-from recognition import TYPES, ai_prefill, money_to_fen, suggest, suggest_clinical_details
+from recognition import TYPES, ai_prefill, checkup_site, is_checkup_report, money_to_fen, suggest, suggest_clinical_details
 
 
 ROOT = Path(__file__).resolve().parent
@@ -154,7 +156,7 @@ def initialize(data_dir):
     path = data_dir / "family.sqlite3"
     with closing(open_db(path)) as db, db:
         db.execute("PRAGMA journal_mode = WAL")
-        db.executescript(SCHEMA + health.SCHEMA + remote.SCHEMA + jobs.SCHEMA + insurance.SCHEMA)
+        db.executescript(SCHEMA + health.SCHEMA + remote.SCHEMA + jobs.SCHEMA + insurance.SCHEMA + archive_review.SCHEMA)
         db.execute("BEGIN IMMEDIATE")
         health.migrate_clinical_details(db)
         for table, additions in (
@@ -370,7 +372,15 @@ def readable_pdf_text(native, scanned):
     # scan when it reads those lines as a continuous field instead.
     if len(scanned.strip()) >= 20 and fragments(native) >= fragments(scanned) + 3:
         return scanned
-    return native
+    # The PDF text layer can separate table columns. Keep named, flagged rows
+    # which the page scan reads together and the native text did not retain.
+    native_key = re.sub(r"\s+", "", unicodedata.normalize("NFKC", native))
+    extra = []
+    for line in unicodedata.normalize("NFKC", scanned).splitlines():
+        row = ABNORMAL_TABLE_ROW.fullmatch(line.strip())
+        if row and row["value"] and re.sub(r"\s+", "", line) not in native_key:
+            extra.append(line.strip())
+    return "\n".join([native, *dict.fromkeys(extra)])
 
 
 def render_pdf_pages(raw, filename, remaining):
@@ -517,11 +527,13 @@ def page_draft(texts, use_ai):
 
 
 def create_upload_document(db, texts, member_id, uploader, timestamp, use_ai, source_id=None,
-                           *, kind=None, upload_job_id=None, visit_key=None, review=""):
+                           *, kind=None, upload_job_id=None, visit_key=None, review="", document_date=None):
     use_ai = bool(use_ai and load_ai_config(db).get("provider", "off") != "off")
     draft = list(page_draft(texts, use_ai))
     if kind:
         draft[0] = kind
+    if document_date is not None:
+        draft[1] = document_date
     if kind == "policy":
         draft[1:8] = ["", "", "", "", None, None, None]
         draft[10] = ""
@@ -614,7 +626,8 @@ def process_upload_job(path, job):
     payload = json.loads(job["payload"])
     with closing(open_db(path)) as db, closing(sqlite3.connect("")) as scans:
         config = load_ai_config(db)
-        payload["use_ai"] = bool(payload["use_ai"] and config.get("provider", "off") != "off")
+        use_ai = bool(payload["use_ai"] and config["provider"] != "off")
+        assignment_pending = bool(payload.get("assignment_pending"))
         scans.execute("CREATE TABLE media(position INTEGER PRIMARY KEY, preview BLOB NOT NULL, thumbnail BLOB, rendered BLOB)")
         files = db.execute("SELECT position,filename,corners FROM upload_items WHERE job_id=? ORDER BY position",
                            (job["id"],)).fetchall()
@@ -630,17 +643,19 @@ def process_upload_job(path, job):
 
         def read_media(photo):
             preview, thumbnail, rendered = scans.execute(
-                "SELECT preview,thumbnail,rendered FROM media WHERE position=?", (photo["position"],)).fetchone()
+                "SELECT preview,thumbnail,rendered FROM media WHERE position=?",
+                (photo.get("media_position", photo["position"]),)).fetchone()
             return rendered if rendered is not None else read_original(photo["file_position"]), preview, thumbnail
 
         processed = []
+        scanned_pages = 0
         pdf_files = {}
         for index, file in enumerate(files):
             position = file["position"]
             raw = read_original(position)
             corners = json.loads(file["corners"]) if file["corners"] else None
             pdf = is_pdf(raw, file["filename"])
-            available = MAX_BATCH_PHOTOS - len(processed) - (len(files) - index - 1)
+            available = MAX_BATCH_PHOTOS - scanned_pages - (len(files) - index - 1)
             ocr_started = monotonic_time.monotonic()
             try:
                 sequence = (render_pdf_pages(raw, file["filename"], available) if pdf
@@ -649,10 +664,21 @@ def process_upload_job(path, job):
                     original = photo.pop("original", None)
                     if pdf:
                         pdf_files[photo["pdf_sha"]] = (position, file["filename"])
-                    page_position = len(processed)
+                    page_position = scanned_pages
+                    scanned_pages += 1
                     scans.execute("INSERT INTO media VALUES (?,?,?,?)",
                                   (page_position, photo.pop("preview"), photo.pop("thumbnail", None), original if pdf else None))
-                    processed.append(dict(photo, position=page_position, file_position=position))
+                    segments = (batch_grouping.split_pdf_page_text(photo["text"])
+                                if pdf else [])
+                    if segments:
+                        for part, (day, text) in enumerate(segments):
+                            digest = hashlib.sha256(f"{photo['sha']}:visit:{day}:{part}".encode()).hexdigest()
+                            processed.append(dict(photo, sha=digest, text=text, visit_date=day,
+                                                  position=len(processed), media_position=page_position,
+                                                  file_position=position))
+                    else:
+                        processed.append(dict(photo, position=len(processed), media_position=page_position,
+                                              file_position=position))
             except Exception as error:
                 diagnostics.exception(Path(path).parent, 'ocr', error, status='error',
                                       duration_ms=int((monotonic_time.monotonic() - ocr_started) * 1000))
@@ -673,17 +699,19 @@ def process_upload_job(path, job):
                     return
                 db.execute("UPDATE background_jobs SET result=? WHERE id=?",
                            (json.dumps({"phase": "grouping", "processed": len(files), "total": len(files)}), job["id"]))
-            # OCR may take minutes. Honor consent/provider changes made while it ran.
+            # Re-check consent and provider because OCR can take several minutes.
             config = load_ai_config(db)
-            payload["use_ai"] = bool(payload["use_ai"] and config.get("provider", "off") != "off")
+            use_ai = use_ai and config["provider"] != "off"
             with ai_providers.using(config):
-                organized = batch_grouping.organize(processed, use_ai=payload["use_ai"], policy_hint=payload.get("policy_hint", False))
+                organized = batch_grouping.organize(processed, use_ai=use_ai, policy_hint=payload.get("policy_hint", False))
         with db:
             db.execute("BEGIN IMMEDIATE")
             if not jobs.owns(db, job):
                 return
+            use_ai = use_ai and load_ai_config(db)["provider"] != "off"
+            auto_review = use_ai and not assignment_pending
             matches = matching_photos(db, payload["member_id"], [photo["sha"] for photo in processed],
-                                      assignment_pending=bool(payload.get("assignment_pending")))
+                                      assignment_pending=assignment_pending)
             if organized is None:
                 groups = [{"photos": group} for group in upload_groups([photo for photo in processed if photo["sha"] not in matches])]
             else:
@@ -708,14 +736,17 @@ def process_upload_job(path, job):
                 if organized is not None:
                     visit = group["visit"]
                     options = dict(kind=group["kind"], upload_job_id=job["id"],
-                                   visit_key=f"{job['id']}:{visit}" if visit is not None else None, review=group["review"])
+                                   visit_key=f"{job['id']}:{visit}" if visit is not None else None,
+                                   review=group["review"], document_date=(
+                                       "" if group["review"] in batch_grouping.REVIEW_KEEP_DATE_UNKNOWN else group.get("date") or None))
                 source = doc_ids[0] if doc_ids and organized is None else None
                 doc_id, pending = save_upload_group(db, group["photos"], payload["member_id"], payload["uploader"],
-                                                    stamp, payload["use_ai"], source, candidates, read_media, **options)
+                                                    stamp, use_ai and not auto_review,
+                                                    source, candidates, read_media, **options)
                 if pending:
                     enqueue_ai(db, doc_id, stamp)
                 doc_ids.append(doc_id)
-            if payload.get("assignment_pending"):
+            if assignment_pending:
                 db.executemany("UPDATE documents SET assignment_pending=1,upload_job_id=? WHERE id=?",
                                [(job["id"], identifier) for identifier in doc_ids])
             if organized is not None:
@@ -725,6 +756,10 @@ def process_upload_job(path, job):
                 raise ValueError("资料保存未完成，请重试。")
             result = {"doc_id": first, "documents": len(groups),
                       "skipped": len(processed) - sum(len(group["photos"]) for group in groups)}
+            if auto_review and doc_ids:
+                run_id = archive_review.UPLOAD_RUN_PREFIX + job["id"]
+                archive_review.enqueue_batches(db, run_id, doc_ids)
+                result["automatic_review"] = run_id
             if organized is not None and len(doc_ids) > 1:
                 result["review_job"] = job["id"]
             jobs.complete(db, job, result)
@@ -836,6 +871,8 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                 payload = json.loads(job["payload"])
                 finish = finish_confirmed_ai_review if payload.get("confirmed_review") else finish_ai_draft
                 finish(path, payload["doc_id"], payload["version"], job)
+            elif job["kind"] == archive_review.JOB_KIND:
+                archive_review.process_batch(path, job, now, config=config)
 
     def wake_jobs():
         if run_background:
@@ -947,7 +984,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
     @app.context_processor
     def shared():
         context = {"types": UPLOAD_TYPES, "csrf": session.get("csrf", ""), "this_year": now().year,
-                   "ui_version": "20261202-042", "lan_http": getattr(g, "lan_request", False), "ai_enabled": load_ai_config(database()).get("provider", "off") != "off"}
+                   "ui_version": "0.5.1", "lan_http": getattr(g, "lan_request", False), "ai_enabled": load_ai_config(database()).get("provider", "off") != "off"}
         if not g.user:
             return context
         navigation_people = members()
@@ -1446,6 +1483,8 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
 
     def batch_result(task):
         result = json.loads(task["result"])
+        if task["state"] == "done" and result.get("automatic_review"):
+            return jsonify(next=url_for("upload_progress", job_id=task["id"]))
         if task["state"] == "done" and result.get("doc_id"):
             return jsonify(next=upload_target(result))
         return jsonify(next=url_for("upload_progress", job_id=result.get("job_id", task["id"])))
@@ -1613,6 +1652,30 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
             wake_jobs()
             return redirect(url_for("upload_progress", job_id=job_id))
         result = json.loads(task["result"])
+        run_id = result.get("automatic_review")
+        if run_id:
+            if request.method == "POST":
+                if load_ai_config(db)["provider"] == "off":
+                    flash("请先在设置中启用 AI 整理。", "notice")
+                    return redirect(url_for("upload_progress", job_id=job_id), code=303)
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    archive_review.retry_upload(db, run_id)
+                wake_jobs()
+                return redirect(url_for("upload_progress", job_id=job_id), code=303)
+            review = archive_review.progress(db, run_id=run_id)
+            if review and review["reviewed"] < review["total"]:
+                failed = review["reviewed"] + review["failed"] == review["total"]
+                state = "failed" if failed else "running" if review["running"] else "queued"
+                message = "AI 核对暂未全部完成，原件已保存，可以重试。" if failed else ""
+                progress = {"phase": "review", "processed": review["reviewed"], "total": review["total"]}
+                if request.accept_mimetypes.best == "application/json":
+                    return jsonify(state=state, error=message, **progress)
+                return render_template("upload_progress.html", nav="upload",
+                                       task={"id": job_id, "state": state, "error": message},
+                                       progress=progress, auto_review=True)
+            if not review:
+                return redirect(url_for("archive"), code=303)
         if task["state"] == "done" and result.get("doc_id"):
             target = upload_target(result)
             if request.accept_mimetypes.best == "application/json":
@@ -1620,7 +1683,32 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
             return redirect(target)
         if request.accept_mimetypes.best == "application/json":
             return jsonify(state=task["state"], error=task["error"], **result)
-        return render_template("upload_progress.html", nav="upload", task=task, progress=result)
+        payload = json.loads(task["payload"])
+        auto_review = bool(payload.get("use_ai") and not payload.get("assignment_pending")
+                           and load_ai_config(db)["provider"] != "off")
+        return render_template("upload_progress.html", nav="upload", task=task, progress=result,
+                               auto_review=auto_review)
+
+    @app.get("/family/switch")
+    @account_required
+    def switch_member():
+        value = request.args.get("member", "")
+        person = selected_member(value)
+        if value and not person:
+            abort(404, "找不到这位家人。")
+        section = request.args.get("section", "album")
+        member_id = person["id"] if person else ""
+        if section in {"assessment", "summary"}:
+            if not person:
+                return redirect(url_for("family", _anchor="family-profiles"), code=303)
+            endpoint = "assessment" if section == "assessment" else "care_summary"
+            return redirect(url_for(endpoint, member_id=member_id), code=303)
+        endpoints = {"album": "archive", "cost": "expenses", "insurance": "insurance_home",
+                     "upload": "upload", "family": "family", "family_admin": "family_admin"}
+        params = {"member": member_id}
+        if section == "upload" and request.args.get("type") == "policy":
+            params["type"] = "policy"
+        return redirect(url_for(endpoints.get(section, "archive"), **params), code=303)
 
     @app.get("/archive")
     @account_required
@@ -1661,27 +1749,40 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         selection = {"state": state, "kind": kind, "member": person["id"] if person else "", "q": keyword}
         uploads = db.execute("SELECT id,payload,state FROM background_jobs WHERE kind='upload' AND state IN ('queued','running','failed') ORDER BY created_at DESC LIMIT 20").fetchall()
         uploads = [task for task in uploads if not person or json.loads(task["payload"])["member_id"] == person["id"]]
+        member_id = person["id"] if person else None
+        review_uploads = db.execute("""
+            SELECT substr(a.run_id, 8) AS id, max(j.state='failed') AS failed
+            FROM archive_ai_checks a JOIN documents d ON d.id=a.document_id
+            JOIN background_jobs j ON j.id=a.job_id
+            WHERE a.run_id LIKE 'upload:%' AND a.reviewed_at IS NULL AND (? IS NULL OR d.member_id=?)
+            GROUP BY a.run_id ORDER BY max(d.created_at) DESC
+        """, (member_id, member_id)).fetchall()
+        auto_pending = {row[0] for row in db.execute("""SELECT document_id FROM archive_ai_checks
+                       WHERE run_id LIKE 'upload:%' AND reviewed_at IS NULL""")}
         return render_template("archive.html", nav="archive", rows=rows[:limit], people=members(),
                                selection=selection, page=page, more=len(rows) > limit,
-                               album_groups=album_groups, document_count=count, uploads=uploads)
+                               album_groups=album_groups, document_count=count, uploads=uploads,
+                               review_uploads=review_uploads, auto_pending=auto_pending,
+                               review_progress=archive_review.progress(db, member_id))
 
     @app.route("/upload-job/<job_id>/review", methods=["GET", "POST"])
     @account_required
     def review_upload_batch(job_id):
         db = database()
+        task = db.execute("SELECT * FROM background_jobs WHERE id=? AND kind='upload' AND state='done'", (job_id,)).fetchone()
+        if not task:
+            abort(404)
+        auto_review = bool(json.loads(task["result"]).get("automatic_review"))
 
         def snapshot():
             rows = db.execute(DOC_QUERY + " WHERE d.upload_job_id=? ORDER BY d.id", (job_id,)).fetchall()
             pages = {row["id"]: document_photos(row["id"]) for row in rows}
             version = hashlib.sha256(repr([(row["id"], row["updated_at"], row["visit_key"],
                                             [page["id"] for page in pages[row["id"]]]) for row in rows]).encode()).hexdigest()
-            can_edit = bool(rows and (g.user["admin"] or all(row["uploader"] == g.user["id"] for row in rows))
+            can_edit = bool(not auto_review and rows and (g.user["admin"] or all(row["uploader"] == g.user["id"] for row in rows))
                             and all(not row["confirmed_at"] and row["updated_at"] == row["created_at"] for row in rows))
             return rows, pages, version, can_edit
 
-        task = db.execute("SELECT * FROM background_jobs WHERE id=? AND kind='upload' AND state='done'", (job_id,)).fetchone()
-        if not task:
-            abort(404)
         rows, pages, version, can_edit = snapshot()
         if not rows:
             return redirect(url_for("archive"), code=303)
@@ -1743,7 +1844,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
 
         visits = list(dict.fromkeys(row["visit_key"] for row in rows if row["visit_key"]))
         return render_template("upload_review.html", rows=rows, pages=pages, can_edit=can_edit, version=version,
-                               visits=visits, upload_types=UPLOAD_TYPES)
+                               visits=visits, upload_types=UPLOAD_TYPES, auto_review=auto_review)
 
     def assessment_member(member_id):
         person = selected_member(member_id)
@@ -1753,8 +1854,9 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
 
     def render_assessment(person, error="", question_body="", question_source=None):
         db = database()
-        context = health.assessment_context(db, person["id"], now().date().isoformat())
-        overview = health.assessment_overview(db, person["id"], context)
+        current_time = now()
+        context = health.assessment_context(db, person["id"], current_time.date().isoformat())
+        overview = health.assessment_overview(db, person["id"], context, current_time=current_time)
         return render_template("assessment.html", nav="archive", person=person, error=error,
                                question_body=question_body, question_source=question_source, **context, **overview)
 
@@ -1941,7 +2043,10 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         photos = document_photos(doc_id)
         attachments = db.execute("SELECT id,filename FROM document_attachments WHERE document_id=? ORDER BY id",
                                  (doc_id,)).fetchall()
-        editing = request.method == "POST" or not row["confirmed_at"] or request.args.get("edit") == "1"
+        archive_check = archive_review.document_review(db, doc_id)
+        editing = (request.method == "POST" or request.args.get("edit") == "1"
+                   or (not row["confirmed_at"] and not (archive_check and archive_check["automatic"])))
+        screening = row["kind"] == "checkup" and is_checkup_report(row["title"], row["ocr_text"])
         stored_clinical = db.execute("SELECT * FROM clinical_details WHERE document_id = ?", (doc_id,)).fetchone()
         clinical = {field: None if field in health.REVIEWABLE_ADDITIONS else "" for field in health.CLINICAL_FIELDS}
         if stored_clinical:
@@ -1962,6 +2067,8 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                         suggestions["followup_date"] = timing["date"]
                 clinical.update({field: suggestions[field] for field in unreviewed if field in suggestions})
         fields = dict(row)
+        if request.method == "GET" and screening and not fields["hospital"]:
+            fields["hospital"] = checkup_site(row["ocr_text"])
         if row["assignment_pending"] and not row["confirmed_at"]:
             fields["member_id"] = None
         fields.update({key: format_money(row[key]).replace(",", "") if row[key] is not None else "" for key in ("gross", "insurance", "personal")})
@@ -1998,7 +2105,10 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                     validate_date(clinical["followup_date"], "请输入有效的复查或随访日期。")
                     if len(clinical["department"] or "") > health.DEPARTMENT_LIMIT:
                         raise ValueError("科室最多 100 字。")
-                    if any(len(value or "") > health.CLINICAL_TEXT_LIMIT for value in clinical.values()):
+                    if len(clinical["abnormal_findings"] or "") > health.ABNORMAL_FINDINGS_LIMIT:
+                        raise ValueError("异常检查结果最多 12000 字。")
+                    if any(len(value or "") > health.CLINICAL_TEXT_LIMIT
+                           for key, value in clinical.items() if key != "abnormal_findings"):
                         raise ValueError("检查、诊断、处理和随访等内容每项最多 1500 字。")
                     if "measurements" in request.form:
                         clinical["measurements"] = clean_measurements(clinical["measurements"])
@@ -2091,17 +2201,23 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         visit_documents = db.execute("""SELECT id,kind,title,doc_date,confirmed_at FROM documents
             WHERE visit_key=? AND member_id=? AND id<>? AND kind NOT IN ('receipt','policy') ORDER BY doc_date,id""",
             (row["visit_key"], row["member_id"], doc_id)).fetchall() if row["visit_key"] else []
+        if request.method == "GET":
+            described = describe_abnormal_findings(
+                row["ocr_text"], clinical["abnormal_findings"], flag_unmatched=not editing)
+            if not editing or len(described) <= health.ABNORMAL_FINDINGS_LIMIT:
+                clinical["abnormal_findings"] = described
         reviewed_fields = {**dict(row), **(dict(stored_clinical) if stored_clinical else {}),
                            "kind": TYPES[row["kind"]]}
         for key in ("gross", "insurance", "personal"):
             reviewed_fields[key] = format_money(row[key]) if row[key] is not None else ""
         return render_template("detail.html", nav="archive", row=row, photos=photos, attachments=attachments,
-                               fields=fields, people=members(),
+                               fields=fields, people=members(), institution_label="体检机构" if screening else "医院或机构",
                                editing=editing, error=error, duplicates=duplicates, clinical=clinical,
                                measurements=display_measurements(clinical["measurements"] or "") if not editing else (),
                                ai_draft=ai_draft, related_receipts=related_receipts, visit_documents=visit_documents,
                                clinical_labels=health.CLINICAL_LABELS, clinical_limit=health.CLINICAL_TEXT_LIMIT,
-                               department_limit=health.DEPARTMENT_LIMIT,
+                               abnormal_limit=health.ABNORMAL_FINDINGS_LIMIT,
+                               department_limit=health.DEPARTMENT_LIMIT, archive_check=archive_check,
                                confirmed_review=confirmed_review_context(db, row, reviewed_fields))
 
     @app.post("/document/<int:doc_id>/confirmed-ai")
@@ -2419,7 +2535,8 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         return render_template("family.html", nav="family", people=people, error=error, devices=devices)
 
     insurance.register(app, account_required=account_required, database=database, parse_member=selected_member,
-                       document_photos=document_photos, now=now, confirmed_review_context=confirmed_review_context)
+                       document_photos=document_photos, now=now, confirmed_review_context=confirmed_review_context,
+                       archive_check=archive_review.document_review)
 
     with closing(open_db(path)) as recovery_db, recovery_db:
         for row in recovery_db.execute("SELECT id,updated_at,ai_draft FROM documents WHERE confirmed_at IS NULL AND ai_draft<>''").fetchall():

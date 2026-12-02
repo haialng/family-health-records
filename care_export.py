@@ -9,7 +9,14 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 
-CARE_SUMMARY_COLUMNS = ("日期", "医院＋科室", "诊断", "异常检查结果", "处理方案")
+CARE_SUMMARY_COLUMNS = ("日期", "机构／科室", "诊断", "异常检查结果", "处理方案")
+
+
+def institution_lines(doc):
+    doc = dict(doc)
+    return "\n".join(doc.get("origin") or (
+        doc.get("hospital") or "医院待补充", doc.get("department") or "科室待补充",
+    ))
 
 
 def care_summary_workbook(timeline):
@@ -28,11 +35,9 @@ def care_summary_workbook(timeline):
 
     text_alignment = Alignment(vertical="top", wrap_text=True)
     for row_number, doc in enumerate(timeline, start=2):
-        hospital = doc["hospital"] or "医院待补充"
-        department = doc["department"] or "科室待补充"
         values = (
             date.fromisoformat(doc["doc_date"]) if doc["doc_date"] else "日期待补充",
-            f"{hospital}\n{department}",
+            institution_lines(doc),
             doc["diagnosis"] or "未记录",
             doc["abnormal_findings"] or "未记录",
             doc["treatment"] or "未记录",

@@ -523,6 +523,11 @@ def validate_restore_schema(db):
 
 def _prepare_restored_settings(db, minimum_auth_version=0):
     """Keep archive contents; require fresh consent for this Mac's integrations."""
+    from archive_review import SCHEMA as archive_review_schema
+
+    # Restore stages a validated copy while the app is running. The existing
+    # process cannot rely on startup initialization for a pre-review backup.
+    db.executescript(archive_review_schema)
     disabled = {
         "ai_config": {"provider": "off", "consent": False},
         "cloud_config": {"provider": "off", "root": "", "delete_original": True, "sync_pdf": False},

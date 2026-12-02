@@ -8,12 +8,16 @@ import re
 import unicodedata
 
 import codex_ai
-from recognition import TYPES, extract_dates, suggest, suggest_clinical_details
+from ai_providers.prompts import get_prompt
+from recognition import DATE_PATTERN, TYPES, extract_dates, suggest, suggest_clinical_details
 
 KINDS = set(TYPES) | {"policy"}
-REVIEW_MISSING = "就诊归属资料不足，请核对姓名、医院、科室和就诊日期。"
-REVIEW_DOCUMENT = "原件分页关系不明确，请核对是否为同一份资料。"
-REVIEW_AI = "自动分组建议未能核实，请核对原件分组和就诊归属。"
+REVIEW_MISSING = "可识别的就诊信息不足，暂未关联到具体就诊。"
+REVIEW_DOCUMENT = "原件分页关系不明确，已保留可辨认的资料。"
+REVIEW_AI = "AI 未能确认全部分组，已按可识别的原件信息整理。"
+REVIEW_DATES = "同一页出现多个不同的就诊或检查日期，原页保留，暂未按页内日期拆分。"
+REVIEW_UNDATED = "这部分原件没有明确的就诊或检查日期，暂未填写日期。"
+REVIEW_KEEP_DATE_UNKNOWN = {REVIEW_DATES, REVIEW_UNDATED}
 POLICY_NUMBER = re.compile(r"(?:保险合同号(?:码)?|保险单号(?:码)?|保单号(?:码)?|保单编号)\s*[:：]?\s*([A-Za-z0-9-]{4,70})")
 ENCOUNTER_NUMBER = re.compile(r"(?:就诊流水号|就诊编号|就诊号|门诊号|住院号)\s*[:：]?\s*([A-Za-z0-9-]{3,60})")
 DOCUMENT_NUMBER = re.compile(r"(?:报告编号|报告单号|检验号|检查号|申请单号|处方编号|处方号)\s*[:：]?\s*([A-Za-z0-9-]{3,60})")
@@ -23,7 +27,104 @@ PATIENT = re.compile(r"(?:患者姓名|病人姓名|就诊人姓名|受检人姓
 PAGE = re.compile(r"第\s*(\d{1,3})\s*页\s*(?:[/,，、]\s*)?(?:共\s*(\d{1,3})\s*页)?")
 PAGE_SLASH = re.compile(r"(?:资料页|页码|页数|Page)\s*[:：]?\s*(\d{1,3})\s*/\s*(\d{1,3})", re.I)
 UPLOAD_PAGE = re.compile(r"资料页码\s*[:：]\s*(\d{1,3})")
-VISIT_DATE = re.compile(r"(?:就诊日期|就诊时间|门诊日期|入院日期)\s*[:：]?\s*([^\n]{1,45})")
+VISIT_DATES = "患者就诊|就诊|门诊|急诊|诊疗"
+EXAM_DATES = "健康体检|体检|检查|影像检查"
+LAB_DATES = "检验|化验|采样|采集|标本采集"
+PRESCRIPTION_DATES = "开方|处方"
+RECEIPT_DATES = "医疗费用结算|费用结算|结算|支付|缴费|收费|交易"
+DATE_LABELS = re.compile(
+    rf"(?<![\u3400-\u9fff])(?:(?P<current>本次|此次|当前)[ \t]*)?(?P<label>{VISIT_DATES}|{EXAM_DATES}|{LAB_DATES}|"
+    rf"{PRESCRIPTION_DATES}|{RECEIPT_DATES}|开票|入院|出院)[ \t]*(?:日期|时间)[ \t]*[:：]?[ \t]*"
+    rf"(?P<day>{DATE_PATTERN.pattern})"
+)
+DOCUMENT_OPENER = re.compile(
+    r"^(?:[\u3400-\u9fff·()（）]{2,50}医院[ \t]*)?"
+    r"(?:(?:门诊|急诊|住院)病历(?:记录)?|(?:门诊|急诊|入院|出院|就诊)记录|"
+    r"(?:体检|健康体检|健康检查|检查|检验|化验|临床检验|影像|影像检查|超声|超声检查|病理|心电图)报告(?:书|单)?|"
+    r"(?:门诊|急诊)?处方[笺单])[ \t]*$"
+)
+ISSUER_LINE = re.compile(r"^[\u3400-\u9fff·()（）]{2,56}(?:医院|卫生院|门诊部|体检中心|健康体检)$")
+DOCUMENT_TITLE = re.compile(r"(?:病历|记录|报告(?:书|单)?|处方[笺单]?|保险合同|保险单|保单)\s*$")
+HISTORICAL_HEADING = re.compile(
+    r"^(?:既往|历史|上次|以往|历次|计划|预约|拟行|建议)(?:就诊|门诊|体检|检查|检验|复查|复诊|随访|对照)"
+    r"(?:结果|记录|日期|时间|安排)?[ \t]*[:：]?[ \t]*$"
+)
+NONCURRENT = re.compile(r"^(?:既往|历史|上次|以往|历次|计划|预约|拟行|建议|复查|随访)")
+BODY_EVIDENCE = re.compile(
+    r"(?:临床诊断|门诊诊断|初步诊断|诊断|主诉|检查结果|检验结果|检查所见|影像所见|"
+    r"检查项目|检验项目|处理方案|处理意见|治疗方案|医嘱|药品名称|用法用量)[ \t]*[:：][ \t]*\S"
+    r"|结果[ \t]+(?:参考(?:范围|值)?|单位)"
+)
+CONTINUATION_BODY = re.compile(
+    r"(?:续页|承接上页|接上页|保险责任|复查建议|用药建议)"
+    r"|(?:^|\n)[ \t]*[\u3400-\u9fffA-Za-z][^\n:：]{1,36}[ \t]+[<>≤≥+-]?\d+(?:\.\d+)?[ \t]+"
+    r"(?:[^\n]{0,42}(?:mmol/L|mg/dL|mg/L|g/L|mol/L|U/L|mmHg)|[↑↓])",
+    re.I,
+)
+DOCUMENT_KEYS = ("patient", "hospital", "department", "encounter", "document", "policy", "receipt")
+
+
+def _main_date(text, kind):
+    buckets = {}
+    historical = False
+    for raw in text.splitlines():
+        line = raw.strip()
+        if HISTORICAL_HEADING.fullmatch(line):
+            historical = True
+        elif not line or DOCUMENT_OPENER.fullmatch(line) or re.match(r"^(?:本次|此次|当前)", line):
+            historical = False
+        for match in DATE_LABELS.finditer(line):
+            clause = re.split(r"[。；;，,]", line[:match.start()])[-1].strip()
+            non_current = historical or NONCURRENT.match(clause)
+            if not non_current or match["current"]:
+                buckets.setdefault(match["label"], set()).update(extract_dates(match["day"]))
+    exam = (EXAM_DATES, LAB_DATES, VISIT_DATES)
+    visit = (VISIT_DATES, "入院", "出院")
+    priorities = {
+        "checkup": exam, "record": visit + exam[:2], "prescription": (PRESCRIPTION_DATES,) + visit,
+        "receipt": (RECEIPT_DATES, "开票"), "policy": (),
+    }.get(kind, visit + exam[:2] + (PRESCRIPTION_DATES,))
+    for priority in priorities:
+        days = set().union(*(buckets.get(label, ()) for label in priority.split("|")))
+        if days:
+            return (next(iter(days)), False) if len(days) == 1 else ("", True)
+    return "", False
+
+
+def _page_sections(text):
+    lines = text.splitlines(keepends=True)
+    starts = [i for i, line in enumerate(lines)
+              if DOCUMENT_OPENER.fullmatch(unicodedata.normalize("NFKC", line).strip())]
+    if len(starts) < 2:
+        return []
+    for i in range(1, len(starts)):
+        previous = unicodedata.normalize("NFKC", lines[starts[i] - 1]).strip()
+        if ISSUER_LINE.fullmatch(previous):
+            starts[i] -= 1
+    starts[0] = 0
+    return ["".join(lines[start:end]) for start, end in zip(starts, [*starts[1:], len(lines)])]
+
+
+def split_pdf_page_text(text):
+    """Split a single PDF page only when each dated block is a full clinical original."""
+    chunks = []
+    previous = None
+    for raw in _page_sections(text):
+        meta = _metadata({"text": raw})
+        day = meta["date"]
+        if meta["ambiguous"]:
+            return []
+        if previous and (not day or day == chunks[-1][0]) and _continuation_cue(previous, meta, same_page=True):
+            chunks[-1][1].append(raw)
+        elif day and meta["kind"] in ("record", "checkup", "prescription") and meta["clinical_body"]:
+            chunks.append((day, [raw]))
+        else:
+            return []
+        previous = meta
+    days = {day for day, _ in chunks}
+    if len(days) < 2 or len(days) != len(chunks):
+        return []
+    return [(day, "".join(parts)) for day, parts in chunks]
 
 
 def compact(value):
@@ -54,8 +155,14 @@ def _metadata(photo, policy_hint=False):
     if policy_hint and kind == "other":
         kind = "policy"
     clinical = suggest_clinical_details(text, fields["kind"])
-    explicit_dates = {day for match in VISIT_DATE.finditer(text) for day in extract_dates(match[1])}
-    day = next(iter(explicit_dates)) if len(explicit_dates) == 1 else ("" if explicit_dates else fields["doc_date"])
+    day, ambiguous_date = _main_date(text, kind)
+    if photo.get("visit_date") and photo["visit_date"] != day:
+        day, ambiguous_date = "", True
+    if photo.get("pdf_sha") and not photo.get("visit_date") and not ambiguous_date:
+        section_days = {day for section in _page_sections(text)
+                        if (day := _main_date(section, suggest(section)["kind"])[0])}
+        if len(section_days) > 1:
+            day, ambiguous_date = "", True
     page_match = PAGE_SLASH.search(text) or PAGE.search(text)
     page = int(page_match[1]) if page_match else None
     total = int(page_match[2]) if page_match and page_match[2] else None
@@ -69,12 +176,15 @@ def _metadata(photo, policy_hint=False):
             "encounter": _one(ENCOUNTER_NUMBER, text), "document": _one(DOCUMENT_NUMBER, text),
             "receipt": fields["receipt_no"], "policy": _one(POLICY_NUMBER, text),
             "page": page if valid_page else None, "total": total if valid_page else None,
-            "pdf": photo.get("pdf_sha", ""), "pdf_page": photo.get("pdf_page"),
-            "upload_page": bool(UPLOAD_PAGE.search(text)),
-            "ambiguous": any(len({compact(m[1]) for m in pattern.finditer(text)}) > 1
+            "pdf": photo.get("pdf_sha", ""), "pdf_page": photo.get("pdf_page"), "pdf_date": day,
+            "upload_page": bool(upload_page),
+            "clinical_body": bool(BODY_EVIDENCE.search(text)),
+            "continuation_body": bool(CONTINUATION_BODY.search(text)),
+            "ambiguous_date": ambiguous_date,
+            "ambiguous": ambiguous_date or any(len({compact(m[1]) for m in pattern.finditer(text)}) > 1
                              for pattern in (PATIENT, ENCOUNTER_NUMBER, DOCUMENT_NUMBER, POLICY_NUMBER)),
             "title": next((compact(line) for line in text.splitlines()[:6]
-                           if re.search(r"病历|记录|报告|处方|保险合同|保险单|保单", line)
+                           if DOCUMENT_TITLE.search(line) and not re.match(r"^.{1,18}[:：]", line.strip())
                            and not PRIVATE_LABEL.search(line)), "")}
 
 
@@ -82,11 +192,44 @@ def _compatible(items, keys):
     return all(len({m[key] for m in items if m[key]}) <= 1 for key in keys)
 
 
+def _continuation_cue(previous, following, *, same_page=False):
+    pages = previous["page"], following["page"]
+    totals = previous["total"], following["total"]
+    kinds = {previous["kind"], following["kind"]} - {"other"}
+    if (previous["ambiguous"] or following["ambiguous"] or len(kinds) > 1
+            or not _compatible((previous, following), (*DOCUMENT_KEYS, "date", "total"))
+            or pages[1] == 1 or (pages[0] and totals[0] and pages[0] == totals[0])
+            or (all(pages) and pages[1] != pages[0] + 1)):
+        return ""
+    repeated_or_missing_title = not following["title"] or following["title"] == previous["title"]
+    if not repeated_or_missing_title and previous["title"]:
+        return ""
+    for key in ("document", "policy", "receipt"):
+        if previous[key] and previous[key] == following[key]:
+            return "shared_document_id"
+    if all(pages):
+        return "consecutive_printed_pages"
+    if previous["encounter"] and previous["encounter"] == following["encounter"] and repeated_or_missing_title:
+        return "shared_encounter_id"
+    if same_page or following["title"] or any(following[k] for k in ("patient", "hospital", "department")):
+        return ""
+    if pages[0] and totals[0] and pages[0] < totals[0]:
+        return "open_pagination"
+    if following["continuation_body"] or following["clinical_body"]:
+        return "adjacent_continuation_text"
+    return ""
+
+
+def _adjacent_pdf(previous, following):
+    return (previous["pdf"] and previous["pdf"] == following["pdf"]
+            and type(previous["pdf_page"]) is int and following["pdf_page"] == previous["pdf_page"] + 1)
+
+
 def _document_ok(items):
     if any(m["ambiguous"] for m in items):
         return len(items) == 1
     kinds = {m["kind"] for m in items} - {"other"}
-    if len(kinds) > 1 or not _compatible(items, ("patient", "hospital", "department", "encounter", "document", "policy", "receipt")):
+    if len(kinds) > 1 or not _compatible(items, DOCUMENT_KEYS):
         return False
     if len(items) == 1:
         return True
@@ -98,18 +241,17 @@ def _document_ok(items):
     pages = [m["page"] for m in items]
     explicit_pages = all(pages) and len(set(pages)) == len(pages)
     same_document = all(m["document"] for m in items) and _compatible(items, ("document",))
-    if same_document and explicit_pages:
-        return True  # repeated first pages remain distinct revised/reprinted originals
     pdf_pages = [m["pdf_page"] for m in items]
     physical = (all(m["pdf"] for m in items) and _compatible(items, ("pdf",))
-                and all(type(p) is int and p > 0 for p in pdf_pages)
-                and len(set(pdf_pages)) == len(pdf_pages))
+                and all(type(p) is int and p > 0 for p in pdf_pages))
     if physical:
         ordered = sorted(items, key=lambda m: m["pdf_page"])
-        # A later document opener or repeated first page starts another original,
-        # even when both originals happen to be packed into the same PDF.
-        if all(not m["title"] and m["page"] != 1 for m in ordered[1:]):
-            return True
+        return (_compatible(items, ("pdf_date",))
+                and all(_adjacent_pdf(left, right)
+                        and (right.get("pdf_context") if "pdf_context" in right else _continuation_cue(left, right))
+                        for left, right in zip(ordered, ordered[1:])))
+    if same_document and explicit_pages:
+        return True  # repeated first pages remain distinct revised/reprinted originals
     # Page numbers alone do not join two different patients or separate documents.
     anchored = (all(m["policy"] for m in items) if kind == "policy" else
                 all(m["hospital"] for m in items))
@@ -126,6 +268,12 @@ def _visit_ok(items):
     if not all(all(m[k] for k in ("patient", "hospital", "department", "date")) for m in items):
         return False
     if not _compatible(items, ("patient", "hospital", "department", "encounter")):
+        return False
+    pdf_dates = {}
+    for item in items:
+        if item["pdf"]:
+            pdf_dates.setdefault(item["pdf"], set()).add(item["date"])
+    if any(len(days) > 1 for days in pdf_dates.values()):
         return False
     try:
         days = [date.fromisoformat(m["date"]) for m in items]
@@ -157,6 +305,40 @@ def _local_documents(metadata):
     return groups
 
 
+def _mark_pdf_continuations(metadata):
+    def apply_context(start, end):
+        for key in ("date", "kind", "total", *DOCUMENT_KEYS):
+            anchors = [i for i in range(start, end) if metadata[i][key] and metadata[i][key] != "other"]
+            for left, right in zip(anchors, anchors[1:]):
+                if metadata[left][key] != metadata[right][key]:
+                    # Both sides could claim the intermediate pages; keep them independent.
+                    metadata[left + 1]["pdf_context"] = ""
+                    metadata[right]["pdf_context"] = ""
+        date_in_piece = ""
+        for i in range(start, end):
+            current = metadata[i]
+            if not current["pdf_context"]:
+                date_in_piece = ""
+            date_in_piece = current["date"] or date_in_piece
+            current["pdf_date"] = date_in_piece
+        date_in_piece = ""
+        for i in reversed(range(start, end)):
+            current = metadata[i]
+            current["pdf_date"] = current["pdf_date"] or date_in_piece
+            date_in_piece = current["pdf_date"] if current["pdf_context"] else ""
+
+    start = 0
+    previous = None
+    for i, current in enumerate(metadata):
+        current["pdf_context"] = (_continuation_cue(previous, current)
+                                  if previous and _adjacent_pdf(previous, current) else "")
+        if not current["pdf_context"]:
+            apply_context(start, i)
+            start = i
+        previous = current
+    apply_context(start, len(metadata))
+
+
 def _local_visits(documents, metadata):
     visits, assignment = [], []
     for indices in documents:
@@ -178,8 +360,6 @@ SCHEMA = {"type": "object", "properties": {"groups": {"type": "array", "items": 
         "kind": {"type": "string", "enum": sorted(KINDS)}, "visit": {"type": ["integer", "null"]},
         "review": {"type": "boolean"}}, "required": ["pages", "kind", "visit", "review"],
     "additionalProperties": False}}}, "required": ["groups"], "additionalProperties": False}
-from ai_providers.prompts import get_prompt
-
 INSTRUCTIONS = get_prompt("grouping")
 
 
@@ -209,6 +389,8 @@ def _ai_data(photos, metadata):
         # Metadata title may share a line with an unlabelled name or ID. The model
         # needs the clinical body, not arbitrary header text or policy prose.
         safe.pop("title", None)
+        safe.pop("clinical_body", None)
+        safe.pop("continuation_body", None)
         safe["pdf"] = alias("PDF", meta["pdf"])
         safe = {key: value for key, value in safe.items() if value is not None and value != "" and value is not False}
         text = PRIVATE_LABEL.sub("[已隐去]", unicodedata.normalize("NFKC", photo.get("text", "") or ""))
@@ -245,6 +427,10 @@ def _validate(proposal, metadata):
         reviews.append(group["review"])
     if sorted(seen) != list(range(len(metadata))):
         return None
+    placement = {i: group for group, indices in enumerate(documents) for i in indices}
+    for i, meta in enumerate(metadata):
+        if meta.get("pdf_context") and meta["pdf_date"] and placement[i - 1] != placement[i]:
+            return None
     for visit in {v for v in visits if v is not None}:
         summaries = [_document_visit([metadata[i] for i in pages]) for pages, v in zip(documents, visits) if v == visit]
         if not _visit_ok(summaries):
@@ -262,6 +448,7 @@ def organize(photos, *, use_ai, policy_hint=False):
     if not photos:
         return []
     metadata = [_metadata(photo, policy_hint) for photo in photos]
+    _mark_pdf_continuations(metadata)
     documents = _local_documents(metadata)
     visits = _local_visits(documents, metadata)
     reviews, failed = [False] * len(documents), False
@@ -277,6 +464,8 @@ def organize(photos, *, use_ai, policy_hint=False):
     for indices, visit, review in sorted(zip(documents, visits, reviews), key=lambda item: min(item[0])):
         items = [metadata[i] for i in indices]
         kind = next((m["kind"] for m in items if m["kind"] != "other"), "other")
+        dates = {m["date"] for m in items if m["date"]}
+        day = next(iter(dates)) if len(dates) == 1 and not any(m["ambiguous_date"] for m in items) else ""
         reason = ""
         if kind == "policy":
             visit = None
@@ -284,6 +473,10 @@ def organize(photos, *, use_ai, policy_hint=False):
                 reason = "保单编号或原件分页关系不明确，请核对。"
         elif visit is None:
             reason = REVIEW_MISSING
+        if any(m["ambiguous_date"] for m in items):
+            reason = REVIEW_DATES
+        elif not day and kind not in {"policy", "receipt"} and any(m["pdf"] for m in items):
+            reason = REVIEW_UNDATED
         if review or failed:
             reason = reason or REVIEW_AI
         if kind == "other":
@@ -291,6 +484,7 @@ def organize(photos, *, use_ai, policy_hint=False):
         if visit is not None:
             visit_ids.setdefault(visit, len(visit_ids) + 1)
             visit = visit_ids[visit]
-        ordered = sorted(indices, key=lambda i: (metadata[i]["page"] or 1, photos[i]["position"]))
-        output.append({"photos": [photos[i] for i in ordered], "kind": kind, "visit": visit, "review": reason})
+        ordered = (sorted(indices) if all(m["pdf"] for m in items) and _compatible(items, ("pdf",))
+                   else sorted(indices, key=lambda i: (metadata[i]["page"] or 1, photos[i]["position"])))
+        output.append({"photos": [photos[i] for i in ordered], "kind": kind, "visit": visit, "review": reason, "date": day})
     return output
