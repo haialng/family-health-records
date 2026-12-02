@@ -1,50 +1,43 @@
-# 应用图标生成与选稿
+# 应用图标生成
 
-2026-12-01，0.4.2。当前暂用 A，等待 Claude 选定；这份选择不代表已经获准发布。
+2026-12-01，0.4.2 续办。户主已选定一直使用的原版心形心电图标，默认方案为 `original`。A/B/C 留作备选，不再作为本次待选方案。这份定稿不改变本轮仅本地构建、不发布的边界。
 
-| 方案 | 图形 | 取舍 |
-| --- | --- | --- |
-| A：家里的档案夹（推荐） | 屋顶形标签、奶白档案夹、绿色心形 | 家庭、健康和档案三个含义同时可见；16/32 px 去掉心电细线，保留清楚的轮廓。 |
-| B：安心在家 | 奶白房屋、珊瑚红心形 | 家庭健康最直接，档案的含义较弱。 |
-| C：家庭健康册 | 奶白底、绿色档案册、珊瑚红书签 | 更像长期保存的记录，浅色背景中边界较轻。 |
+## 保留原版图案
 
-三套均为本项目原创 SVG 几何图形，没有使用图标库、生成式图片、网上下载素材或字体图形。大图采用少量渐变和轻阴影；图形位于 1024 × 1024 画布中央，外轮廓留 80 px 透明边距。这里提供的是兼容 macOS 13 起的传统 `.icns`；并非新的 Icon Composer 分层格式。现代规范更推荐分层图标和系统光效，因此不能把本次静态光影描述成系统会动态响应的 Liquid Glass 效果。[Apple 应用图标说明](https://developer.apple.com/design/human-interface-guidelines/app-icons)
+原件取自本仓库 `7cfba2b` 的 `static/app-icon-512.png`，SHA-1 为 `abfd409df9250be51a29edf76234495a538a17be`。随生成资源保存在 `packaging/icons/original/reference-512.png`，生成时不需要访问户主自用项目。
+
+深绿底色为 `#175a47`，心形和心电线为 `#f2fff7`。脚本从原件的抗锯齿覆盖值恢复亚像素轮廓，使用 marching squares 和误差容限 0.32 px 的路径简化，输出三个闭合轮廓的 SVG。没有重新猜测心形曲线、改动线宽或加入图案内的渐变、高光。SVG 在 512 px 下渲染后，与原图逐像素比较；所有差异必须只出现在原边缘 1 px 邻域，颜色内部和背景必须完全一致。
+
+网页 `app-icon-512.png` 直接保留原件字节，192 px、180 px apple-touch-icon 和 favicon 从同一原件等比缩小。它们均为无透明边的满版正方形，iOS 自行裁切圆角，手机上的图案和原版相同。`original/web.svg` 是这一图案可任意缩放的矢量版本，`web-rendered-512.png` 用于核对，不代替保留的原件。
+
+macOS 使用同一 SVG 图案，在 1024 × 1024 画布中等比放入 824 × 824 主体，四边各留 100 px 透明空间；仅在外容器加圆角和轻微阴影，图案本身不变。这里是兼容 macOS 13 起的传统 `.icns`，并非 Icon Composer 的分层格式，也没有声称提供系统动态光效。[Apple 应用图标说明](https://developer.apple.com/design/human-interface-guidelines/app-icons)
 
 ## 重新生成
 
-在开发虚拟环境安装 Pillow、Playwright，并准备本机 Chrome。现有截图开发环境已具备这些工具；图标生成和应用构建均不下载图片或字体。
+开发环境需已有 Pillow、Playwright 和本机 Chromium。生成过程离线，不下载图片或字体。
 
 ```sh
-.venv/bin/python scripts/generate_icons.py --variant A
+.venv/bin/python scripts/generate_icons.py
 ```
 
-选 B 或 C 时只需改 `--variant` 后重新执行；随后按 `docs/PACKAGING.md` 重新构建。`--chrome` 可指定本机 Chromium 可执行文件；`--evidence-dir` 可把对比图与生成记录放到执行记录目录。
+默认只生成 `original`，不改动 A/B/C。`--evidence-dir /tmp/icon-review` 可指定尺寸对比图和生成回执位置，`--chrome` 可指定 Chromium 路径。确需查看旧备选时，可用 `--variant A`、`B` 或 `C`，最后再运行一次默认命令恢复已定稿的原版。
 
-脚本流程：
+脚本先写 SVG，由 Chromium 渲染 1024 px PNG，再用 Pillow Lanczos 生成 16、32、64、128、256、512 px。原版小尺寸保留完整图案，不像备选方案那样删减心电线。标准 `AppIcon.iconset` 含 16、32、128、256、512 的 1×/2×十个条目，再由系统 `iconutil` 打包。选中资源复制到 `packaging/icons/AppIcon.icns` 和 `selected.svg`。`manifest.json` 记录 `selected: original`、`pending_final_selection: false` 和生成资产 SHA-256。
 
-1. 写出 A、B、C 的 `source.svg` 和小尺寸 `small.svg`。
-2. 由本机 Chromium 离线渲染 SVG 为透明 PNG，再用 Pillow 的 Lanczos 缩小。16/32 px 使用删去细节的小尺寸母版，避免细线挤在一起。
-3. 为每套生成 16、32、64、128、256、512、1024 px，以及 Apple 标准 `AppIcon.iconset` 的 1×/2×十个条目；调用系统 `iconutil` 输出 `.icns`。
-4. 将选中的 `.icns`、SVG 复制到 `packaging/icons/`，同步网页 192/512、180 px `apple-touch-icon.png`、16/32 px favicon PNG 和多尺寸 ICO。
-5. 输出 16、32、128、512 px 并排图；图标按实际像素粘贴，小图没有放大冒充实际尺寸。`manifest.json` 保存所选方案与生成文件的 SHA-256。
-
-`packaging/build_app.py` 使用已提交的生成资产，不要求打包时启动 Chrome。图标写入应用的 `Contents/Resources/AppIcon.icns`，`Info.plist` 的 `CFBundleIconFile` 指向它。
-
-DMG 内放置 `.VolumeIcon.icns`。仅设置源目录的 Finder 标记会在建卷时丢失，所以构建先创建临时可写镜像，挂载后只给该临时卷设置 Custom Icon 标记，卸载后转换成只读压缩镜像。没有 DMG 窗口背景图，因此本次不新增背景素材。临时镜像不会写入用户 Dock、LaunchAgents 或系统设置。
+`packaging/build_app.py` 使用已提交的资源，构建时不需要启动 Chrome。应用 `Contents/Resources/AppIcon.icns` 与 `Info.plist` 的 `CFBundleIconFile` 对应。DMG 使用相同 `.VolumeIcon.icns`；构建先创建临时可写镜像，挂载后设置该临时卷的 Custom Icon 标记，卸载后转为只读压缩镜像。没有既有 DMG 背景，本次也不新增背景。
 
 ## 许可证
 
 | 内容 | 来源与许可 | 分发方式 |
 | --- | --- | --- |
-| SVG、PNG、ICNS、ICO 和生成脚本 | 本项目原创，随仓库 MIT License | 可以随应用和源码分发。 |
-| 对比图英文标签 | Pillow 内置的 Aileron Regular 子集；[作者声明 No Rights Reserved](https://dotcolon.net/fonts/aileron/) | 只输出文字像素，不附带字体文件。 |
-| Finder / DMG 实拍中的系统文字与界面 | macOS 系统渲染；Apple 软件许可 | 仅作为本地验收截图，不把系统字体或界面素材打入应用。 |
-| Chromium / Playwright / Pillow | 各自项目许可证，只用于本机开发生成 | 不随安装包附带这些开发工具。 |
+| 原版图案、派生 SVG/PNG/ICNS/ICO 和脚本 | 本项目原有资源及原创处理，沿用仓库 MIT License | 随应用和源码分发。 |
+| A/B/C 备选 | 本项目原创几何图形，MIT License | 保留在源码中，不是默认图标。 |
+| 对比图英文标签 | Pillow 内置 Aileron Regular 子集；[作者声明 No Rights Reserved](https://dotcolon.net/fonts/aileron/) | 仅输出文字像素，不附字体文件。 |
+| Finder / DMG 实拍中的系统界面 | macOS 渲染，Apple 软件许可 | 仅作本地验收截图，不附系统字体或界面素材。 |
+| Chromium、Playwright、Pillow | 各工具项目许可证 | 仅用于开发生成，不随安装包附带。 |
 
-## 本次实际验证范围
+## 验证范围
 
-三套 `.icns` 已经由 `iconutil` 反解，逐项核对尺寸和透明角；网页图标尺寸也逐项检查。临时 Finder 窗口实际显示三套 `.app` 图标，三个只读预览 DMG 分别实际显示对应方案，且每个卷都读回确认 Custom Icon 标记。
+16、32、128、512 px 并排图采用实际像素，不把小图放大。`iconutil` 反解核对十个条目与透明边；网页资产核对尺寸、满版背景与原版字节。原版另做真实 Finder 与只读 DMG 窗口截图，预览 `.app` 是独立空白原生进程，不启动业务、不读病历。截图和差异统计保存在本期执行记录的 `续办/icons/`。
 
-预览 `.app` 是独立的空白原生进程，仅用于系统显示图标，没有启动健康档案、读取病历或连接 AI。预览退出后不写入 Dock 固定项目。
-
-本机是 macOS 27.2.1，已没有 `/System/Applications/Launchpad.app`；没有生成虚假的启动台截图。精确读取 Dock 图标位置时，系统拒绝了辅助功能访问；没有修改权限，也没有绕过拒绝，Dock 截图列为未完成。尺寸对比图不能替代这两种真实场景验收。
+Dock 位置读取在前轮被辅助功能权限拒绝，本轮没有修改权限或换途径绕过；本机也没有 Launchpad.app。这两类场景的尺寸图不能冒充实际截图。全部预览进程和临时挂载在采图后清理。

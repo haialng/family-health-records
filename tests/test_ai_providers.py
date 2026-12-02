@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ai_providers as providers
+from ai_providers import codebuddy
 import codex_ai
 import recognition
 
@@ -31,6 +32,8 @@ class ProviderContracts(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
         self.capture = self.root / "captured.json"
+        caps = patch.object(codebuddy, "capabilities", return_value={"supported": True, "version": "2.176.0"})
+        caps.start(); self.addCleanup(caps.stop)
         customization = patch.object(providers, "_agy_customizations_present", return_value=False)
         customization.start()
         self.addCleanup(customization.stop)
@@ -63,12 +66,13 @@ answer = 'not valid JSON \\ufffd' if MODE == 'malformed' else json.dumps(RESULT,
 if '--output-last-message' in args:
     pathlib.Path(args[args.index('--output-last-message') + 1]).write_text(answer)
 else:
-    print(answer)
+    print(json.dumps({"result": answer}) if PROVIDER == "codebuddy" else answer)
 """
         script = self.root / (provider + "-fake")
         script.write_text("#!/usr/bin/env python3\n" +
                           "CAPTURE = " + repr(str(self.capture)) + "\n" +
                           "MODE = " + repr(mode) + "\n" +
+                          "PROVIDER = " + repr(provider) + "\n" +
                           "RESULT = " + repr(result) + "\n" + body)
         script.chmod(0o700)
         return str(script)
@@ -77,7 +81,9 @@ else:
         executable = self.fake_cli(provider, mode, output)
         with patch.object(providers, "_find_cli", return_value=executable):
             with providers.using({"provider": provider, "consent": True}):
-                return providers.structured({"source": SOURCE}, SCHEMA, "仅逐字复制原文", timeout=timeout)
+                config = {"provider": provider, "consent": True, "codebuddy_profile": str(self.root/"data"/"ai"/"codebuddy-profile")}
+                with providers.using(config):
+                    return providers.structured({"source": SOURCE}, SCHEMA, "仅逐字复制原文", timeout=timeout)
 
     def test_error_envelopes_and_exit_codes_report_login_without_decoding_result(self):
         for provider in ('claude', 'codebuddy'):
@@ -101,7 +107,7 @@ else:
             ):
                 with self.subTest(provider=provider, message=message):
                     self.assertEqual(self.call_cli(provider, 'stderr_error', {'message': message}), {})
-                    self.assertEqual(providers._STATUS.get(), expected)
+                    self.assertEqual(providers._STATUS.get(), "客户端网络连接失败。" if provider == "codebuddy" and message == "fictional network failure" else expected)
 
     def test_success_text_is_not_classified_as_client_error(self):
         output = {'diagnosis': 'not logged in /login invalid api key credit'}
@@ -150,6 +156,14 @@ else:
                     self.assertEqual(settings['permissions']['allow'], [])
                     for tool in ('read_file', 'write_file', 'command', 'read_url', 'mcp'):
                         self.assertIn(tool + '(*)', settings['permissions']['deny'])
+                elif provider == "codebuddy":
+                    self.assertIn("-p", args)
+                    self.assertNotIn("--json-schema", args)
+                    self.assertEqual(args[args.index("--setting-sources")+1], "none")
+                    self.assertEqual(args[args.index("--tools")+1], "")
+                    self.assertEqual(capture["settings"], {"hooks": {}, "enabledPlugins": {}})
+                    self.assertEqual(json.loads(args[args.index("--mcp-config")+1]), {"mcpServers": {}})
+                    self.assertNotIn(SOURCE, " ".join(args))
                 else:
                     self.assertIn("-p", args)
                     self.assertIn("--permission-mode", args)
@@ -197,7 +211,7 @@ else:
             with self.subTest(provider=provider):
                 executable = self.fake_cli(provider, output=draft)
                 with patch.object(providers, "_find_cli", return_value=executable):
-                    with providers.using({"provider": provider, "consent": True}):
+                    with providers.using({"provider": provider, "consent": True, "codebuddy_profile": str(self.root/"data"/"ai"/"codebuddy-profile")}):
                         result = recognition.ai_prefill(SOURCE, recognition.suggest(SOURCE), 3, review_all=True)
                 self.assertEqual(result["clinical"]["diagnosis"], "健康检查？")
                 self.assertNotIn(injected, json.dumps(result, ensure_ascii=False))
@@ -291,6 +305,7 @@ else:
 from urllib.request import build_opener, HTTPSHandler, ProxyHandler
 sys.path.insert(0, REPOSITORY)
 import ai_providers as providers
+from ai_providers import codebuddy
 context = ssl.create_default_context(cafile=CERTIFICATE)
 def fake_key(account):
     pathlib.Path(AUDIT).write_text(json.dumps({'account': account, 'pid': os.getpid(),

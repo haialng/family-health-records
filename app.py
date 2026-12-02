@@ -201,11 +201,12 @@ def load_ai_config(db):
         config = json.loads(row[0]) if row else {"provider": "off"}
         if not isinstance(config, dict):
             return {"provider": "off", "consent": False}
+        location = db.execute('PRAGMA database_list').fetchone()[2]
+        config['codebuddy_profile'] = str(Path(location).parent / 'ai' / 'codebuddy-profile') if location else ''
         normalized = ai_providers.normalize_config(config)
         if normalized["provider"] in {"codex", "antigravity", "codebuddy", "claude", "deepseek", "kimi", "custom"} and not normalized["consent"]:
             return {"provider": "off", "consent": False}
         from ai_providers.prompt_settings import load_note
-        location = db.execute('PRAGMA database_list').fetchone()[2]
         normalized['supplement'] = load_note(Path(location).parent) if location else ''
         return normalized
     except (ValueError, TypeError):
@@ -1013,46 +1014,71 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
             "consent": request.form.get("consent") == "1",
             "base_url": request.form.get("base_url", "").strip(),
             "model": request.form.get("model", "").strip(),
+            "codebuddy_profile": str(path.parent / 'ai' / 'codebuddy-profile'),
+            "codebuddy_site": request.form.get("codebuddy_site", "cn"),
             "supplement": request.form.get("supplement", ai_providers.prompt_settings.load_note(path.parent)),
         })
-        scope = str(path.resolve()) + "|" + config["provider"] + "|" + config.get("base_url", "")
-        config["keychain_account"] = "family-health-" + hashlib.sha256(scope.encode()).hexdigest()[:24] if config["provider"] in {"deepseek", "kimi", "custom"} else ""
+        scope = str(path.resolve()) + "|" + config["provider"] + "|" + (config.get("codebuddy_site", "cn") if config['provider'] == 'codebuddy' else config.get("base_url", ""))
+        config["keychain_account"] = "family-health-" + hashlib.sha256(scope.encode()).hexdigest()[:24] if config["provider"] in {"deepseek", "kimi", "custom", "codebuddy"} else ""
         if config["provider"] in {"codex", "antigravity", "codebuddy", "claude", "deepseek", "kimi", "custom"} and not config.get("consent"):
             raise ValueError("请先勾选同意云端 AI 的数据去向，或选择关闭及本机模型。")
         return config
 
     def save_ai_config(db, config):
         if config["provider"] in {"codex", "antigravity", "codebuddy", "claude"}:
-            detected = next((item for item in ai_providers.detect() if item["id"] == config["provider"]), None)
-            if not detected or (not detected["available"] and detected.get("state") != "not_logged_in"):
+            detected = next((item for item in ai_providers.detect(config) if item["id"] == config["provider"]), None)
+            can_prepare = bool(config['provider'] == 'codebuddy' and detected and detected.get('config_save_allowed'))
+            if not detected or (not detected["available"] and detected.get("state") != "not_logged_in" and not can_prepare):
                 raise ValueError((detected or {}).get("reason") or "客户端不可用；请先安装并登录。")
         key = request.form.get("api_key", "").strip()
         if key:
-            if config["provider"] not in {"deepseek", "kimi", "custom"}:
+            if config["provider"] not in {"deepseek", "kimi", "custom", "codebuddy"}:
                 raise ValueError("只有 API 接口需要填写密钥。")
             if not ai_providers.save_key(config["keychain_account"], key):
                 raise ValueError("钥匙串保存失败，设置未更改。请允许本机访问钥匙串后重试。")
+            if config['provider'] == 'codebuddy':
+                ai_providers.codebuddy.invalidate(config)
         elif request.form.get("delete_key") == "1":
             if not ai_providers.delete_key(config["keychain_account"]):
                 raise ValueError("钥匙串删除失败，请重试。")
+            if config['provider'] == 'codebuddy':
+                ai_providers.codebuddy.invalidate(config)
         ai_providers.prompt_settings.save_note(path.parent, config.get('supplement', ''))
         with db:
             db.execute("INSERT OR REPLACE INTO settings VALUES ('ai_config',?)", (json.dumps({key: value for key, value in config.items() if key != 'supplement'}),))
         ai_providers.configure(config)
 
-    def ai_page_context(db, *, initial=False):
-        detected = ai_providers.detect()
-        config = load_ai_config(db)
-        if initial and not db.execute("SELECT 1 FROM settings WHERE key='ai_config'").fetchone():
+    def ai_page_context(db, *, initial=False, override=None):
+        config = dict(override) if override is not None else load_ai_config(db)
+        config['codebuddy_profile'] = str(path.parent / 'ai' / 'codebuddy-profile')
+        config.setdefault('codebuddy_site', 'cn')
+        detected = ai_providers.detect(config)
+        if initial and override is None and not db.execute("SELECT 1 FROM settings WHERE key='ai_config'").fetchone():
             first = next((item["id"] for item in detected if item["id"] in {"codex", "antigravity", "codebuddy", "claude"}
                           and item["available"]), "off")
-            config = {"provider": first, "consent": False}
+            config.update(provider=first, consent=False)
         from ai_providers.prompts import catalog, VERSION
         from ai_providers.recommendations import RECOMMENDATIONS
-        config['supplement'] = ai_providers.prompt_settings.load_note(path.parent)
+        if override is None:
+            config['supplement'] = ai_providers.prompt_settings.load_note(path.parent)
         return {"ai_config": config, "providers": detected, "prompt_catalog": catalog(), "prompt_version": VERSION,
                 "ai_recommendations": RECOMMENDATIONS, "prompt_editable": not initial,
                 "key_saved": bool(config.get("keychain_account") and ai_providers.has_key(config["keychain_account"]))}
+
+    def codebuddy_login():
+        if not local_setup_request():
+            abort(403)
+        from ai_providers import codebuddy
+        import ai_login
+        site = request.form.get('codebuddy_site', 'cn')
+        if site not in {'cn', 'global'}:
+            raise ValueError('CodeBuddy 站点不合法。')
+        config = {'codebuddy_profile': str(path.parent / 'ai' / 'codebuddy-profile'),
+                  'codebuddy_site': site}
+        prepared = codebuddy.prepare_login(config)
+        codebuddy.invalidate(config)
+        ai_login.open_terminal(prepared, path.parent / 'ai' / 'login-launchers')
+        flash('已打开终端。请您输入 /login 并完成浏览器登录；回来选择 WorkBuddy 和与登录时相同的站点，再测试连接。', 'success')
 
     @app.route("/setup/<step>", methods=["GET", "POST"])
     @admin_required
@@ -1089,6 +1115,9 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                         return redirect(url_for("setup_step", step="family"), code=303)
                     following = "ai"
                 elif step == "ai":
+                    if request.form.get("action") == "codebuddy_login":
+                        codebuddy_login()
+                        return redirect(url_for("setup_step", step="ai"), code=303)
                     if request.form.get("action") == "refresh_detection":
                         ai_providers.cli_discovery.desktop_candidates.cache_clear()
                         return redirect(url_for("setup_step", step="ai"), code=303)
@@ -1098,7 +1127,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                             raise ValueError("请先保存 API 密钥到钥匙串，再到设置页测试连接。")
                         test_result = ai_providers.test_connection(config)
                         return render_template("setup_wizard.html", step=step, error=error, test_result=test_result,
-                                               **dict(ai_page_context(db, initial=True), ai_config=config))
+                                               **ai_page_context(db, initial=True, override=config))
                     save_ai_config(db, config)
                     following = "storage"
                 else:
@@ -1191,6 +1220,8 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                 if action == "refresh_detection":
                     ai_providers.cli_discovery.desktop_candidates.cache_clear()
                     return redirect(url_for("settings"), code=303)
+                elif action == 'codebuddy_login':
+                    codebuddy_login()
                 elif action in {'note_save', 'note_reset'}:
                     if not local_setup_request():
                         abort(403)
@@ -1218,6 +1249,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                     with db:
                         db.execute("INSERT OR REPLACE INTO settings VALUES ('remote_config',?)", (json.dumps(remote_config),))
                     flash("远程配置已保存；此页面不会安装或启动任何后台服务。", "success")
+                    return redirect(url_for('settings'), code=303)
                 else:
                     config = ai_form_config()
                     submitted = config
@@ -1232,9 +1264,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                         abort(400)
             except ValueError as exc:
                 error = str(exc)
-        context = ai_page_context(db)
-        if submitted:
-            context["ai_config"] = submitted
+        context = ai_page_context(db, override=submitted)
         return render_template("settings.html", error=error, test_result=test_result, remote_config=remote_config,
                                data_location=str(path.parent), **context)
 

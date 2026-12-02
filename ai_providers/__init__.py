@@ -14,7 +14,7 @@ import sys
 import tempfile
 from threading import Lock
 from time import monotonic
-from . import cli_discovery
+from . import cli_discovery, codebuddy
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener, getproxies
@@ -28,6 +28,7 @@ MODEL = "gpt-6.1-sol"
 EXTRACTION_LOCK = Lock()
 _CONFIG = ContextVar("family_ai_configuration", default={"provider": "off", "consent": False})
 _LAST_CLI = ContextVar("family_ai_last_cli", default=None)
+_CODEBUDDY_EVIDENCE = ContextVar("family_codebuddy_evidence", default={})
 _STATUS = ContextVar("family_ai_result", default="尚未调用")
 PRESETS = {
     "deepseek": ("https://api.deepseek.com/v1", "deepseek-chat"),
@@ -53,7 +54,13 @@ def normalize_config(config):
               "base_url": str(config.get("base_url", "")).strip(),
               "model": str(config.get("model", "")).strip(),
               "keychain_account": str(config.get("keychain_account", "")).strip(),
-              "supplement": normalize_note(config.get("supplement", ""))}
+              "supplement": normalize_note(config.get("supplement", "")),
+              "codebuddy_profile": str(config.get("codebuddy_profile", "")).strip(),
+              "codebuddy_site": str(config.get("codebuddy_site", "cn"))}
+    if result["codebuddy_site"] not in {"cn", "global"}:
+        raise ValueError("CodeBuddy 站点不合法。")
+    if result["codebuddy_profile"] and (not Path(result["codebuddy_profile"]).is_absolute() or any(ord(c) < 32 for c in result["codebuddy_profile"])):
+        raise ValueError("CodeBuddy 专用登录目录不合法。")
     if provider in PRESETS:
         base, model = PRESETS[provider]
         result["base_url"] = result["base_url"] or base
@@ -93,7 +100,7 @@ def using(config):
 
 
 def _find_cli(provider):
-    return cli_discovery.find(provider)
+    return codebuddy.find(_CONFIG.get()) if provider == "codebuddy" else cli_discovery.find(provider)
 
 
 def _agy_customizations_present():
@@ -113,14 +120,17 @@ def _agy_customizations_present():
         return True
 
 
-def detect():
+def detect(config=None):
     with cli_discovery.bounded(8):
-        return _detect_clients()
+        return _detect_clients(config or _CONFIG.get())
 
 
-def _detect_clients():
+def _detect_clients(config=None):
     results = []
     for provider, label in LABELS.items():
+        if provider == "codebuddy":
+            results.append(codebuddy.status(config or {}))
+            continue
         item = {"id": provider, "label": label, "cloud": provider not in LOCAL,
                 "available": True, "path": "", "reason": "", "state": "ready",
                 "status": "已安装且可用", "next_step": "保存设置后，用虚构报告测试连接。"}
@@ -157,11 +167,11 @@ def _detect_clients():
     return results
 
 
-def _key_command(args, capture=False):
+def _key_command(args, capture=False, timeout=10):
     try:
         process = subprocess.run(["/usr/bin/security", *args], stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                                 stderr=subprocess.DEVNULL, timeout=10, check=False)
+                                 stderr=subprocess.DEVNULL, timeout=max(.001, timeout), check=False)
         if capture:
             return process.stdout.decode("utf-8").strip() if process.returncode == 0 else ""
         return process.returncode == 0
@@ -182,8 +192,8 @@ def save_key(account, key):
         return False
 
 
-def load_key(account):
-    return _key_command(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"], True) if account else ""
+def load_key(account, timeout=10):
+    return _key_command(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"], True, timeout) if account else ""
 
 
 def has_key(account):
@@ -245,6 +255,8 @@ def _decode(raw):
 
 def _run_cli(provider, data, schema, instructions, timeout, config):
     started = monotonic()
+    if provider == "codebuddy":
+        return _run_codebuddy(data, schema, instructions, timeout, config)
     with cli_discovery.bounded(timeout):
         executable = _find_cli(provider)
     if monotonic() - started >= timeout:
@@ -293,12 +305,6 @@ def _run_cli(provider, data, schema, instructions, timeout, config):
                        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "",
                        "--no-session-persistence", "--disable-slash-commands", "--no-chrome",
                        "--settings", '{"disableAllHooks":true}', "--model", config.get("model") or "sonnet"]
-        else:
-            command = [executable, "-p", prompt + "\nJSON Schema:" + json.dumps(schema), "--output-format", "json",
-                       "--permission-mode", "dontAsk", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
-                       "--setting-sources", "", "--no-session-persistence", "--settings", '{"disableAllHooks":true}', "--max-turns", "1"]
-            if config.get("model"):
-                command.extend(["--model", config["model"]])
         if not any(env.get(key) for key in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")):
             proxy = getproxies().get("https")
             if proxy:
@@ -331,6 +337,37 @@ def _run_cli(provider, data, schema, instructions, timeout, config):
                 return {}
         raw = answer.read_text(encoding="utf-8") if provider == "codex" else stdout
         return _decode(raw) if len(raw) <= MAX_RESPONSE else {}
+
+
+def _run_codebuddy(data, schema, instructions, timeout, config):
+    started = monotonic()
+    with cli_discovery.bounded(timeout):
+        executable = _find_cli("codebuddy")
+    if not executable:
+        _STATUS.set("客户端不可用；请先安装独立的官方 CodeBuddy CLI。")
+        return {}
+    _LAST_CLI.set(executable)
+    remaining = timeout - (monotonic() - started)
+    if remaining <= 0:
+        _STATUS.set("整理超时；原件仍可继续归档。")
+        return {}
+    key = load_key(config.get("keychain_account", ""), timeout=remaining) if config.get("keychain_account") else ""
+    remaining = timeout - (monotonic() - started)
+    if remaining <= 0:
+        _STATUS.set("整理超时；原件仍可继续归档。")
+        return {}
+    with cli_discovery.bounded(remaining):
+        result, state, evidence = codebuddy.run(executable, data, schema, instructions, remaining, config, api_key=key)
+    _CODEBUDDY_EVIDENCE.set(evidence)
+    if state:
+        messages = {"auth_required": "客户端尚未登录或登录失效。", "quota_exceeded": "客户端额度或服务容量不足。",
+                    "timeout": "整理超时；原件仍可继续归档。", "invalid_output": "客户端未返回有效的 JSON 结果。",
+                    "output_limit": "客户端输出超过安全大小限制。", "unsafe_profile": "专用目录包含自定义配置或无法安全核验，已阻止运行。",
+                    "unsupported_version": "CodeBuddy 版本无法满足隔离要求，已阻止运行。",
+                    "unsupported_isolation": "CodeBuddy 当前版本需要被禁止的子进程或文件访问，已按隔离策略停止；不会降低限制重试。",
+                    "permission_error": "客户端账号或模型权限不足。", "network_error": "客户端网络连接失败。"}
+        _STATUS.set(messages.get(state, "客户端执行失败；请检查版本、登录和网络。"))
+    return result
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -429,6 +466,7 @@ def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
     acquired = False
     _STATUS.set("未取得有效结构化结果。")
     _LAST_CLI.set(None)
+    _CODEBUDDY_EVIDENCE.set({})
     try:
         timeout = float(timeout)
         config = normalize_config(_CONFIG.get())
@@ -457,8 +495,13 @@ def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
             _STATUS.set("整理超时；原件仍可继续归档。")
             return {}
         if isinstance(draft, dict) and _valid(draft, schema):
+            if config["provider"] == "codebuddy":
+                evidence = dict(_CODEBUDDY_EVIDENCE.get()); evidence["schema_verified"] = True
+                _CODEBUDDY_EVIDENCE.set(evidence)
             _STATUS.set("连接成功，虚构文字已返回有效结构。")
             return draft
+        if config["provider"] == "codebuddy" and _LAST_CLI.get():
+            codebuddy.remember(config, _LAST_CLI.get(), "invalid_output", _CODEBUDDY_EVIDENCE.get())
         return {}
     except HTTPError as exc:
         _STATUS.set("API 认证失败。" if exc.code in {401, 403} else "API 服务未成功响应。")
@@ -484,15 +527,25 @@ def extract(text, kind, timeout=DEFAULT_TIMEOUT, patient_hint=""):
 def test_connection(config, timeout=DEFAULT_TIMEOUT):
     try:
         with using(config):
-            schema = {"type": "object", "properties": {"hospital": {"type": "string"}},
+            is_buddy = config.get("provider") == "codebuddy"
+            schema = SCHEMA if is_buddy else {"type": "object", "properties": {"hospital": {"type": "string"}},
                       "required": ["hospital"], "additionalProperties": False}
-            data = {"kind": "checkup", "source": "虚构示例医院\n检查结果:未见异常。此报告仅用于软件连接测试。"}
-            draft = structured(data, schema, "从虚构报告逐字提取 hospital 医院名称，只返回 JSON。", timeout)
-            ok = draft.get("hospital") == "虚构示例医院"
+            data = {"kind": "medical" if is_buddy else "checkup", "source": codebuddy.SAMPLE_SOURCE if is_buddy else "虚构示例医院\n检查结果:未见异常。此报告仅用于软件连接测试。"}
+            instructions = ("逐字整理虚构病历，保留诊断中的问号；只返回符合结构的 JSON，原文缺少的字段用空字符串或空数组。" if is_buddy else
+                            "从虚构报告逐字提取 hospital 医院名称，只返回 JSON。")
+            draft = structured(data, schema, instructions, timeout)
+            ok = (draft.get("hospital") == "虚构青叶医院" and draft.get("diagnosis") == [codebuddy.SAMPLE_DIAGNOSIS]) if is_buddy else draft.get("hospital") == "虚构示例医院"
             message = _STATUS.get()
             state = ("success" if ok else "not_logged_in" if message in {"客户端尚未登录或登录失效。", "API 认证失败。"} else
                      "timeout" if "超时" in message else "quota_exceeded" if message == "客户端额度或服务容量不足。" else "failed")
-            cli_discovery.remember_connection(config.get("provider"), _LAST_CLI.get(), ok)
+            if is_buddy and _LAST_CLI.get():
+                evidence = dict(_CODEBUDDY_EVIDENCE.get())
+                evidence.update(schema_verified=bool(draft and _valid(draft, schema)), sample_uncertainty_preserved=ok,
+                                auth="confirmed_by_fictional_sample" if ok else evidence.get("auth", "unknown"))
+                buddy_state = "ready" if ok else "auth_required" if state == "not_logged_in" else state
+                codebuddy.remember(config, _LAST_CLI.get(), buddy_state, evidence)
+            else:
+                cli_discovery.remember_connection(config.get("provider"), _LAST_CLI.get(), ok)
             return {"ok": ok, "provider": config.get("provider", "off"), "state": state,
                     "message": "连接成功，虚构报告测试通过。" if ok else ("返回内容未通过虚构报告原文核对。" if draft else _STATUS.get())}
     except Exception:

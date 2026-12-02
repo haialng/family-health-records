@@ -63,8 +63,6 @@ BUNDLES = {
                ('Contents/Resources/claude-code/claude', 'Contents/Resources/bin/claude')),
     'antigravity': (('com.google.antigravity',),
                     ('Contents/Resources/antigravity-cli/agy', 'Contents/Resources/bin/agy')),
-    'codebuddy': (('com.tencent.codebuddy', 'com.tencent.workbuddy'),
-                  ('Contents/Resources/bin/codebuddy', 'Contents/Resources/codebuddy-cli/codebuddy')),
 }
 NAMES = {'codex':'codex', 'claude':'claude', 'antigravity':'agy', 'codebuddy':'codebuddy'}
 
@@ -192,6 +190,8 @@ def candidates(provider):
     for path in paths:
         if path and Path(path).is_file() and os.access(path, os.X_OK) and path not in found:
             found.append(path)
+    if provider == 'codebuddy':
+        found = [path for path in found if not any(part.lower().endswith('.app') for part in Path(path).resolve().parts)]
     return sorted(found, key=lambda path: not native(path))
 
 
@@ -205,6 +205,9 @@ def safe_capabilities(provider, path):
 
 
 def find(provider):
+    if provider == 'codebuddy':
+        from . import codebuddy
+        return codebuddy.find()
     fallback = None
     for path in candidates(provider):
         if _timeout(2) <= 0:

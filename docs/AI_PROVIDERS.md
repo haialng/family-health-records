@@ -8,7 +8,7 @@
 | Codex CLI | 本机客户端连接其已登录的 OpenAI 服务 | 假客户端参数、成功、超时、乱码、注入测试；临时数据实例中已实际点击测试，真实 CLI 返回虚构医院结构并显示连接成功 |
 | Claude Code CLI | 本机客户端连接其已登录的 Anthropic 服务 | 新增结构化适配；真实虚构资料评测结果以本轮执行报告为准 |
 | Antigravity CLI | 本机客户端连接其已登录的 Google 服务 | 本机帮助与官方参数已核对，假客户端测试；本机存在全局扩展配置时安全阻止，不声称真实模型成功 |
-| WorkBuddy / CodeBuddy CLI | 官方 `codebuddy` 客户端连接腾讯服务 | 按官方文档实现并用假客户端验证；本机未安装，真实调用未实测 |
+| WorkBuddy / CodeBuddy CLI | 官方独立 `codebuddy` 客户端连接腾讯服务 | 独立 CLI 适配与假客户端验证；办公 App 的登录不复用，独立 CLI 真实账号登录和成功推理待验收 |
 | DeepSeek API | 用户填写的 HTTPS 服务，预置 DeepSeek 官方入口 | 本地假 API 服务验证协议；真实账号未实测 |
 | Kimi API | 用户填写的 HTTPS 服务，预置 Moonshot 官方入口 | 本地假 API 服务验证协议；真实账号未实测 |
 | 自定义 API | 用户明确填写的 HTTPS 服务 | 本地假 API 服务验证协议；具体第三方未实测 |
@@ -33,15 +33,15 @@ Antigravity 官方说明，全局 Hook、插件和 MCP 在独立配置来源中�
 
 Claude Code 使用 `--json-schema` 结构化输出、`dontAsk` 权限模式及空 `--tools`，只加载显式空 MCP 配置，关闭 hooks、用户设置来源、会话持久化、slash/skill 展开和 Chrome 集成。模型留空时使用 `sonnet` 别名，可用版本由客户端与账号决定。
 
-CodeBuddy 使用 `dontAsk` 权限模式及空 `--tools`，只加载显式空 MCP 配置，关闭会话持久化、用户设置来源与 hooks；版本不支持这些参数时会失败并保留原件。它是待用户安装后实际验证的适配器，不能据假客户端测试声称真实客户端通过。
+CodeBuddy 只调用官方独立 CLI，不调用 WorkBuddy 办公 App 附带的私有授权版本。使用空 `--tools`、显式空 strict MCP、`--setting-sources none`、空 hooks/插件设置和 `--no-session-persistence --max-turns 1`。不传 `--json-schema`：它依赖 StructuredOutput 工具，与禁用所有工具冲突；Schema 附在标准输入中的提示词里，结果仍由应用本地全量校验。具体目录、认证和 hooks 信任边界见后文「WorkBuddy 独立 CLI」。
 
 所有提供方共享同一个整理锁，有调用总期限；不自动切换到其他提供方。API 请求由一个临时 Python 子进程执行，钥匙串读取、DNS、TLS、发送、响应头和响应正文都包含在父进程控制的剩余期限内。对方即使持续慢速发送字节，也不能延长此期限；过期后父进程终止并回收整个进程组，再释放锁，不留下继续传输文字的后台线程。命令行客户端同样在过期后终止进程组。总期限包含等待整理锁；终止和资源回收可能增加少量调度时间。错误返回空字典，上传归档流程继续。输出经过有限的 JSON 语法修复后按结构检查，再复用 `recognition.py` 的原文片段校验；不能凭 AI 增添诊断、治疗或金额。病历、批次归组及保险资料各自的既有证据验证逻辑保持生效。CLI 自身可能保留会话记录，应用无法替第三方客户端保证其所有本地存储策略。
 
 ## 开发接口
 
-`configure(config)` 配置当前上下文；`using(config)` 提供可恢复的上下文管理器。Web 请求与后台任务须各自绑定所属数据目录的配置，不能用进程全局可变配置。配置只允许 `provider`、`consent`、`base_url`、`model`、`keychain_account` 和运行时的 `supplement`。`supplement` 从所属数据目录的本机配置读入，保存 `ai_config` 到数据库时将它排除。
+`configure(config)` 配置当前上下文；`using(config)` 提供可恢复的上下文管理器。Web 请求与后台任务须各自绑定所属数据目录的配置，不能用进程全局可变配置。配置只允许 `provider`、`consent`、`base_url`、`model`、`keychain_account`、`codebuddy_site`、应用强制给定的 `codebuddy_profile` 和运行时的 `supplement`。`codebuddy_site` 限 `cn`/`global`；`codebuddy_profile` 由数据目录推导，不接受页面自填路径。`supplement` 从所属数据目录的本机配置读入，保存 `ai_config` 到数据库时将它排除。
 
-`extract(text, kind, timeout, patient_hint)` 先过滤身份信息；`structured(data, schema, instructions, timeout)` 供已最小化的保险及归组输入使用。两者失败都返回 `{}`。`detect()` 返回方式、可用性及阻止原因；`test_connection(config)` 返回不含原始请求和错误日志的测试结果。旧模块 `codex_ai.py` 是兼容入口，保留旧测试和调用者的补丁位置。
+`extract(text, kind, timeout, patient_hint)` 先过滤身份信息；`structured(data, schema, instructions, timeout)` 供已最小化的保险及归组输入使用。两者失败都返回 `{}`。`detect(config=None)` 返回方式、可用性及阻止原因；Web 层传入所属数据目录的运行配置，CodeBuddy 的状态不跨目录混用。`test_connection(config)` 返回不含原始请求和错误日志的测试结果。旧模块 `codex_ai.py` 是兼容入口，保留旧测试和调用者的补丁位置。
 
 ## 整理预设与补充说明
 
@@ -107,20 +107,64 @@ API 请求的系统消息附带完整 JSON Schema，任务提示词包含虚构�
 
 ### 2026-12-01 建议表核对
 
-建议表是选择提示，不自动替换已有模型。DeepSeek 可手动填写 `deepseek-flash`，Kimi 可手动填写 `kimi-k3.1-pro`，账号是否支持要先测试；旧兼容默认仍保留。Kimi K3 的 temperature 固定为 1，程序对 Kimi 和自定义接口不强制 temperature；本机模型及旧 `deepseek-chat` 使用 0。Antigravity 建议 Gemini 4 Hydrogen / medium，实际模型标识以 `agy models` 为准；CodeBuddy 建议账号支持时选 `sonnet`，本机未安装所以没有真实调用成绩。
+建议表是选择提示，不自动替换已有模型。DeepSeek 可手动填写 `deepseek-flash`，Kimi 可手动填写 `kimi-k3.1-pro`，账号是否支持要先测试；旧兼容默认仍保留。Kimi K3 的 temperature 固定为 1，程序对 Kimi 和自定义接口不强制 temperature；本机模型及旧 `deepseek-chat` 使用 0。Antigravity 建议 Gemini 4 Hydrogen / medium，实际模型标识以 `agy models` 为准；CodeBuddy 建议账号支持时选 `sonnet`，独立 CLI 的真实账号调用尚未验收。
 
 核对依据：[DeepSeek 模型表](https://api-docs.deepseek.com/quick_start/pricing/)、[Kimi 参数限制](https://platform.kimi.com/docs/api/models-overview)、[Antigravity 模型](https://antigravity.google/docs/models)、[CodeBuddy 参数](https://www.codebuddy.ai/docs/cli/cli-reference)。
 
 ## 0.4.2 CLI 发现、环境和状态
 
-实现位于 `ai_providers/cli_discovery.py`。先汇集当前 PATH、用户 `.local/bin`、`.npm-global/bin`、Homebrew 与 `/usr/local/bin`，以及 Spotlight `mdfind` 按 Bundle ID 返回的应用中的已知 CLI 相对路径。Codex 包含 `com.openai.codex`、`com.openai.chat`、`com.openai.chatgpt`；Claude、Antigravity、CodeBuddy/WorkBuddy 也有 Bundle ID 与专用 CLI 路径白名单。绝不把桌面 GUI 启动程序当作 CLI。实际已核对的本机桌面版本中只有 Codex 附带可用的独立 CLI；其他桌面软件不保证带命令行。`重新检测` 会清除桌面定位缓存。
+实现位于 `ai_providers/cli_discovery.py`。先汇集当前 PATH、用户 `.local/bin`、`.npm-global/bin`、Homebrew 与 `/usr/local/bin`，以及 Spotlight `mdfind` 按 Bundle ID 返回的应用中的已知 CLI 相对路径。Codex 包含 `com.openai.codex`、`com.openai.chat`、`com.openai.chatgpt`；Claude、Antigravity 也有 Bundle ID 与专用 CLI 路径白名单。WorkBuddy 按 `com.tencent.workbuddy.mac` 识别办公 App，但它的内置 CLI 不进入运行候选；CodeBuddy 只选独立安装入口。绝不把桌面 GUI 启动程序当作 CLI。其他桌面软件是否带有适用命令行，取决于具体版本。`重新检测` 会清除桌面定位缓存。
 
 对候选读取文件头以优先原生 Mach-O/ELF，再逐个在新临时目录运行 `--version`；不能启动或不返回版本号的候选跳过。Codex 还检查 `exec --help` 是否提供必需的隔离及结构化参数，并优先选已确认登录的候选；就绪状态相同时优先原生。原生候选之间按发现顺序，脚本候选之间保持原有 PATH 优先；不自动升级或修改用户安装。发现与启动计入同一个整理期限，超时终止自己的整个进程组。
 
-Node.js 从 PATH、固定安装目录和常见 nvm/Volta/fnm 目录查找，优先原生解释器，逐个运行 `--version` 验证并在失败时回退，解析真实路径，将其目录加到子进程 PATH 前部，再补普通 CLI 目录。保留当前用户环境以复用登录，移除 CodeBuddy 隐式环境文件入口及 Node.js 的隐式 preload 配置 `NODE_OPTIONS`/`NODE_PATH`；不读取或修改 shell 配置。
+Node.js 从 PATH、固定安装目录和常见 nvm/Volta/fnm 目录查找，优先原生解释器，逐个运行 `--version` 验证并在失败时回退，解析真实路径，将其目录加到子进程 PATH 前部，再补普通 CLI 目录。Codex 等按既有规则保留当前用户环境以复用登录，移除隐式环境文件入口及 Node.js 的隐式 preload 配置 `NODE_OPTIONS`/`NODE_PATH`；CodeBuddy 单独使用白名单环境和本应用专用 HOME/config，不继承普通客户端认证变量。不读取或修改 shell 配置。
 
-Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 存在，才执行它；旧 Claude 仅在安全参数齐全时进行 SDK `initialize` 控制握手，关闭工具、Hooks、MCP、会话保存及非必要流量，外部代理指向不可达回环地址，不发送 user 消息，也不读取/记录账户、组织或凭据值。只保留已知认证来源的布尔状态。AgY/CodeBuddy 没有已确认的无副作用认证状态命令时，按无法安全验证的检测策略暂归「被隔离策略禁用」，明确写出「尚未确认登录」原因，不宣称已证实未登录；允许虚构报告测试连接，成功后在当前应用进程内保留 5 分钟连接回执，可据此保存选择。回执不落盘、不跨应用重启，也不能覆盖已明确未登录或全局扩展隔离禁用的状态。
+Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 存在，才执行它；旧 Claude 仅在安全参数齐全时进行 SDK `initialize` 控制握手，关闭工具、Hooks、MCP、会话保存及非必要流量，外部代理指向不可达回环地址，不发送 user 消息，也不读取/记录账户、组织或凭据值。只保留已知认证来源的布尔状态。AgY 没有已确认的无副作用认证状态命令时，按无法安全验证的检测策略暂归「被隔离策略禁用」，明确写出「尚未确认登录」原因，不宣称已证实未登录；允许虚构报告测试连接，成功后在当前应用进程内保留 5 分钟连接回执，可据此保存选择。CodeBuddy 使用后文单独的虚构病历验证规则。回执不落盘、不跨应用重启，也不能覆盖已明确未登录或全局扩展隔离禁用的状态。
 
 四种 CLI 状态由明确文字和颜色共同呈现：`not_installed`、`not_logged_in`、`ready`、`disabled`。`disabled` 包含全局扩展隔离失败或无法安全启动的原因。存在登录信息只证明本地认证状态，不验证令牌有效期、网络、模型权限或额度；`test_connection` 才发固定虚构报告，返回 success/not_logged_in/timeout/quota_exceeded/failed。已安装但未登录仍可保存选择，实际调用不会绕过认证或隔离限制。
 
 命令依据：[OpenAI 官方认证说明](https://learn.chatgpt.com/docs/auth?surface=cli)、[Claude CLI](https://code.claude.com/docs/en/cli-reference)、[Claude SDK 初始化结构](https://code.claude.com/docs/en/agent-sdk/typescript#sdkcontrolinitializeresponse)。本机旧版兼容结果与双 Codex 虚构病历实测保存在本轮执行记录中。
+
+
+## WorkBuddy 独立 CLI
+
+### 接入与配置归属
+
+0.4.2 采用官方 npm 包 `@tencent-ai/codebuddy-code`，安装命令为 `npm install -g @tencent-ai/codebuddy-code`。应用不会代装 Node.js 或 CLI。腾讯官方 [快速入门](https://www.codebuddy.cn/docs/cli/quickstart)列有安装与浏览器登录步骤，[斜杠命令](https://www.codebuddy.cn/docs/cli/slash-commands)确认 `/login` 是交互命令。这里不把 `codebuddy login` 写成可执行子命令。
+
+仅检测到办公 App 时，说明其登录不能直接给本应用使用，提示安装独立 CLI 并单独登录。本机 WorkBuddy 5.11.3 的 Bundle ID 为 `com.tencent.workbuddy.mac`；其内部入口 `Contents/Resources/app.asar.unpacked/cli/bin/codebuddy` 使用 App 私有授权链路，不能用于本适配器。不读取 App token、不复制凭据、不仿造 IPC；检测到 App 只证明 App 安装存在。
+
+应用在所属数据目录新建 `ai/codebuddy-profile/`，每次将 `HOME` 和 `CODEBUDDY_CONFIG_DIR` 同时指向它。设置页「登录 WorkBuddy 账号」仅打开 Terminal，在同一专用环境运行独立 CLI；用户自行在交互界面 `/login` 并完成浏览器认证。不会在默认 HOME 登录后复制登录信息。打开终端不等于已登录，登录完成也不等于模型已可用。登录动作不自动保存站点或切换 AI 提供方；返回后由用户重新选择 WorkBuddy 与同一站点，保存并测试，避免登录时顺带改变原有 AI 设置。
+
+支持由现有钥匙串接口提供官方 `CODEBUDDY_API_KEY`，只注入本次子进程 env，不出现在 argv、数据库或日志中。站点限定中国站与海外站：中国站注入 `CODEBUDDY_INTERNET_ENVIRONMENT=internal`，海外站不注入该变量，依据 [官方身份与访问管理](https://www.codebuddy.cn/docs/cli/iam)。站点与密钥必须对应，不保证办公 App 与 CLI/API 的积分、套餐或计费权益相同。
+
+### 运行与 hooks 边界
+
+独立配置目录由本应用创建，不加载普通 HOME 或项目配置。每次运行前检查专用目录；发现自定义 hooks、plugins、MCP 或 rules 就拒绝运行，并保留原因。凭据文件只交由官方 CLI 自己处理，应用不打开其内容。检查只针对本应用专用目录，不修改其他客户端配置。
+
+本任务的隔离口径将 CLI 产品内部自带的 hooks 视为 CLI 本身的一部分，信任它与信任 CLI 等同。`--settings '{"hooks":{},"enabledPlugins":{}}'` 不足以证明内部 hooks 全部禁用，文档和界面不得声称全禁。调整依据为 2026-12-01 任务书追加 4；不能把原研究报告里更严格、未能满足的全禁口径误写成已经实测通过。
+
+macOS 的模型打印调用另加系统文件访问沙箱，拒绝读取真实 HOME 与本应用数据目录，只放行专用登录目录、当前空工作目录和所需程序文件；禁止派生子进程（`process-fork`），阻止快速脱离进程组的后台程序。轮询只能回收已观察到的后代，不能保证抓住任意瞬时 double-fork，因此以系统禁止派生作为打印调用的保守约束。若实际 CLI 版本依赖额外子程序，则返回 `unsupported_isolation`，保留禁用状态，不解除限制重试；真实账号路线兼容性需按验收清单确认。人工登录没有病历输入，Terminal 登录流程与模型打印限制分开。
+
+每次使用新的空临时 cwd；输入资料、提示和 Schema 经 stdin；白名单环境只包含运行所需变量、专用 HOME/config 和显式选择的认证方式。设置 `CODEBUDDY_DISABLE_PARENT_MEMORY=1`、`CODEBUDDY_API_KEY_HELPER_DISABLED=1`、`CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE=1`，不继承 App 的 product、gateway、IPC、token 或普通 CLI 环境。运行参数必须包含：
+
+```text
+-p --output-format json
+--tools ""
+--strict-mcp-config --mcp-config '{"mcpServers":{}}'
+--setting-sources none
+--settings '{"hooks":{},"enabledPlugins":{}}'
+--no-session-persistence --max-turns 1
+```
+
+不使用 `--json-schema`；业务输出通过既有有界 JSON 解析、Schema 与原文校验。发现参数缺失、Node.js 不可运行或版本不兼容时拒绝运行，不能删去隔离参数重试。发现、配置检查、钥匙串读取与请求共享总期限，输出有大小上限；超时终止本次进程树。`--no-session-persistence` 约束会话 transcript，不等于 CLI 不写日志、trace 或状态文件，专用登录目录与一次性临时工作目录须分开管理。
+
+### 检测与验证证据
+
+分别保存 installed、capabilities、auth 与 sample_validation；`--version`、`--help`、App 登录画面、凭据文件存在、daemon 状态都不能推出 ready。日常重新检测不发模型请求；没有明确认证回执时说明尚需完成本人登录与虚构样本验证。
+
+连接测试只使用内置虚构病历，必须同时核对退出码、stdout、stderr 和 JSON 封装。`Authentication required` 即使退出码为 0 也记为未登录，不能当成空成功结果；非 JSON/空输出、网络错误、额度/权限错误与超时分别处理，不凭普通 403 断言 token 过期。只有合法成功封装、业务 Schema 通过、虚构医院与「胃炎？待排」均保留原文，且隔离检查通过，才记录可用。可用回执仅在当前进程保留 5 分钟，按专用目录、CLI 路径、站点、钥匙串条目标识和模型区分；后续失败会清除可用状态，不跨应用重启保存。测试不会自动 `/login`，也不调用可能先登出的 ACP authenticate。
+
+单项证据须分开标注：JSON 封装、Schema、工具禁用、MCP、hooks 信任口径、会话持久化与工作目录限制，各自区分参数/静态核对、假 CLI 实际断言及真实 CLI 样本。假 CLI 成功不能充当真实账号模型成功或 OS 文件访问拒绝证明。本轮真实账号认证与成功推理尚未完成，后续按本期 `WorkBuddy真机验收.md` 验收。
+
+开发核对来源为 [CLI 参数](https://www.codebuddy.cn/docs/cli/cli-reference)、[身份说明](https://www.codebuddy.cn/docs/cli/iam)、[快速入门](https://www.codebuddy.cn/docs/cli/quickstart)及本地 `WorkBuddy安装/登录接入研究.md` 的已安装公开代码证据；在线文档和实际版本不同步时，以已验证能力为准并保持错误时关闭。

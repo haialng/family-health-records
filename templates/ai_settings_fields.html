@@ -13,11 +13,19 @@
 <label class="checkbox"><input type="checkbox" name="consent" value="1"{% if ai_config.consent %} checked{% endif %}>我理解上述数据去向，同意使用所选云端 AI 整理过滤后的文字</label>
 <label>接口地址（可选）<input name="base_url" type="url" value="{{ ai_config.base_url or '' }}" placeholder="使用所选服务的默认地址" autocomplete="off"><small>云端接口使用 HTTPS；本机模型只接受本机地址。</small></label>
 <label>模型名称（可选）<input name="model" value="{{ ai_config.model or '' }}" maxlength="150" placeholder="使用所选服务的默认模型" autocomplete="off"></label>
-<label>API 密钥<input name="api_key" type="password" value="" autocomplete="new-password" maxlength="1024"><small>仅 API 接口需要。密钥只保存到 macOS 钥匙串，不写入档案数据库。{% if key_saved %} 已有保存的密钥；留空可继续使用。{% endif %}</small></label>
+<label>API 密钥（可选）<input name="api_key" type="password" value="" autocomplete="new-password" maxlength="1024"><small>供 API 接口或 WorkBuddy 独立 CLI 的 API Key 路线使用。密钥只保存到 macOS 钥匙串，运行时通过环境变量传给客户端，不写入档案数据库。{% if key_saved %} 已有保存的密钥；留空可继续使用。{% endif %}</small></label>
 {% if key_saved %}<label class="checkbox"><input type="checkbox" name="delete_key" value="1">删除当前接口已保存的密钥</label>{% endif %}
+<section class="cli-status-card" id="workbuddy-login" aria-labelledby="workbuddy-login-title">
+<h3 id="workbuddy-login-title">登录 WorkBuddy 账号</h3>
+<p>本应用使用官方独立 CodeBuddy CLI。WorkBuddy 办公 App 的登录无法直接复用；请先按教程安装命令行，再用同一腾讯账号登录一次。</p>
+<label>WorkBuddy 账号站点<select name="codebuddy_site"><option value="cn"{% if ai_config.codebuddy_site != 'global' %} selected{% endif %}>中国站</option><option value="global"{% if ai_config.codebuddy_site == 'global' %} selected{% endif %}>海外站</option></select></label>
+<p>点击后会打开这台 Mac 的终端。请您输入 <code>/login</code>，自行在浏览器完成认证，再回到这里选择 WorkBuddy 和与登录时相同的站点，测试连接。</p>
+<div class="actions"><button type="submit" class="button secondary" name="action" value="codebuddy_login" formnovalidate>登录 WorkBuddy 账号</button><a href="{{ tutorial_url('ai.codebuddy') }}" target="_blank" rel="noopener">查看教程 →</a></div>
+<p class="muted">登录只用于本应用专用目录。也可在上方填入官方 API Key，先保存再测试连接；应用不会自动安装 Node.js 或命令行。</p>
+</section>
 <section class="cli-status-list" aria-labelledby="cli-status-title">
 <h3 id="cli-status-title">本机客户端检测结果</h3>
-<p>先确认安装与登录，再测试连接。检查状态不会发送任何档案；测试连接只发送内置虚构报告。</p>
+<p>先确认安装与登录，再测试连接。检查状态不会发送任何档案；测试连接只发送内置虚构报告。WorkBuddy 只有通过虚构病历整理和本地核对后才显示可用。</p>
 {% for item in providers if item.id in ['codex','antigravity','codebuddy','claude'] %}
 <article class="cli-status-card" data-provider="{{ item.id }}" data-state="{{ item.state }}">
 <div class="cli-status-heading"><strong>{{ item.label }}</strong><span class="cli-state cli-state-{{ item.state }}">{{ item.status }}</span></div>

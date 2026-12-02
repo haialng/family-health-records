@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Generate original SVG icon proposals, PNGs, ICNS and web icons, offline.
+"""Generate the selected original heart icon and optional proposals, offline.
 
 Run with the developer environment that already supplies Pillow and Playwright:
-  .venv/bin/python scripts/generate_icons.py --variant A
+  .venv/bin/python scripts/generate_icons.py
   .venv/bin/python scripts/generate_icons.py --variant B --evidence-dir /tmp/icon-review
 No image generation service, downloaded artwork or font files are used.
 """
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import shutil
 import subprocess
@@ -18,7 +19,7 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
 ICONS = ROOT / 'packaging/icons'
-VARIANTS = {'A': 'Home archive', 'B': 'Heart at home', 'C': 'Family health book'}
+VARIANTS = {'original': 'Original heart / selected by owner', 'A': 'Home archive', 'B': 'Heart at home', 'C': 'Family health book'}
 SIZES = (16, 32, 64, 128, 256, 512, 1024)
 
 
@@ -68,14 +69,104 @@ def svg(variant, small=False):
     return f'<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">{defs}{background}{artwork}</svg>\n'
 
 
-def comparison(evidence):
-    # Images are pasted at exact physical pixel sizes; no enlarged 16/32 px stand-ins.
+def original_paths():
+    """Recover vector outlines from the known original antialias coverages."""
+    im = Image.open(ICONS / 'original/reference-512.png').convert('RGB')
+    if im.size != (512, 512):
+        raise ValueError('The original reference must remain 512 x 512.')
+    coverage = [[max(0, min(1, (im.getpixel((x, y))[0] - 23) / 219))
+                 for x in range(512)] for y in range(512)]
+    segments = []
+    for y in range(511):
+        for x in range(511):
+            values = [coverage[y][x], coverage[y][x + 1],
+                      coverage[y + 1][x + 1], coverage[y + 1][x]]
+            coordinates = [(x + .5, y + .5), (x + 1.5, y + .5),
+                           (x + 1.5, y + 1.5), (x + .5, y + 1.5)]
+            edges = []
+            for i, j in ((0, 1), (1, 2), (2, 3), (3, 0)):
+                value, other = values[i], values[j]
+                if (value >= .5) != (other >= .5):
+                    fraction = (.5 - value) / (other - value)
+                    a, b = coordinates[i], coordinates[j]
+                    edges.append(tuple(round(a[k] + fraction * (b[k] - a[k]), 6)
+                                       for k in (0, 1)))
+            if len(edges) == 2:
+                segments.append(tuple(edges))
+            elif edges:
+                raise ValueError('Ambiguous reference outline; do not guess geometry.')
+    adjacent = {}
+    for a, b in segments:
+        adjacent.setdefault(a, []).append(b)
+        adjacent.setdefault(b, []).append(a)
+    loops = []
+    while adjacent:
+        start = next(iter(adjacent))
+        loop, previous, current = [start], None, start
+        while True:
+            neighbors = adjacent.pop(current)
+            following = next(point for point in neighbors if point != previous)
+            if following == start:
+                break
+            loop.append(following)
+            previous, current = current, following
+        loops.append(loop)
+
+    def distance(point, a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        if not (dx or dy):
+            return math.dist(point, a)
+        fraction = max(0, min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+        return math.dist(point, (a[0] + fraction * dx, a[1] + fraction * dy))
+
+    def simplify(points, tolerance=.32):
+        if len(points) < 3:
+            return points
+        index, greatest = max(enumerate((distance(point, points[0], points[-1])
+                                        for point in points[1:-1]), 1), key=lambda item: item[1])
+        if greatest <= tolerance:
+            return [points[0], points[-1]]
+        return simplify(points[:index + 1], tolerance)[:-1] + simplify(points[index:], tolerance)
+
+    paths = []
+    for loop in loops:
+        # Split opposite the first point to simplify a closed contour safely.
+        split = max(range(len(loop)), key=lambda index: math.dist(loop[0], loop[index]))
+        points = simplify(loop[:split + 1])[:-1] + simplify(loop[split:] + [loop[0]])[:-1]
+        path = f'M{points[0][0]:.4f} {points[0][1]:.4f}'
+        path += ''.join(f'L{point[0]:.4f} {point[1]:.4f}' for point in points[1:])
+        paths.append(path + 'Z')
+    return ' '.join(paths)
+
+
+def original_svg(macos=False):
+    """Trace the owner's original edges; alter only the macOS outer container.
+
+    Marching squares interpolates the original four antialias coverages at .5.
+    Douglas-Peucker tolerance is .32 of an original 512px pixel. Straight segments
+    preserve the original geometry, including the ECG corners, within that bound.
+    """
+    path = original_paths()
+    artwork = f'<rect width="512" height="512" fill="#175a47"/><path fill="#f2fff7" fill-rule="evenodd" d="{path}"/>'
+    if not macos:
+        return f'<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">{artwork}</svg>\n'
+    # Traditional .icns uses a transparent 100px inset and a baked subtle shadow.
+    # The heart, ECG, original colors and proportions remain unchanged.
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs><filter id="shadow" x="-.15" y="-.15" width="1.3" height="1.35"><feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#000" flood-opacity=".17"/></filter>
+<clipPath id="container"><rect x="100" y="100" width="824" height="824" rx="184"/></clipPath></defs>
+<rect x="100" y="100" width="824" height="824" rx="184" fill="#175a47" filter="url(#shadow)"/>
+<g clip-path="url(#container)"><g transform="translate(100 100) scale(1.609375)">{artwork}</g></g></svg>\n'''
+
+def comparison(evidence, selected):
+    # Exact physical pixel sizes; 16/32px icons are never enlarged.
+    variants = [selected] if selected == 'original' else ['A', 'B', 'C']
     widths = (160, 160, 190, 548)
-    canvas = Image.new('RGB', (1110, 1870), '#f0f3f0')
+    canvas = Image.new('RGB', (1110, 65 + len(variants) * 595), '#f0f3f0')
     draw = ImageDraw.Draw(canvas)
     font = ImageFont.load_default()
-    draw.text((28, 18), 'Original icon proposals / exact pixel sizes / A recommended', font=font, fill='#193c32')
-    for row, variant in enumerate(VARIANTS):
+    draw.text((28, 18), 'Original heart icon / owner selected / exact pixel sizes' if selected == 'original' else 'Alternative icon proposals / exact pixel sizes', font=font, fill='#193c32')
+    for row, variant in enumerate(variants):
         y = 65 + row * 595
         draw.rounded_rectangle((18, y, 1090, y + 574), radius=18, fill='white')
         draw.text((38, y + 20), f'{variant}  {VARIANTS[variant]}', font=font, fill='#193c32')
@@ -90,7 +181,7 @@ def comparison(evidence):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--variant', choices=VARIANTS, default='A')
+    parser.add_argument('--variant', choices=VARIANTS, default='original')
     parser.add_argument('--evidence-dir', type=Path, default=ICONS/'previews')
     parser.add_argument('--chrome', default='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
     args = parser.parse_args()
@@ -98,12 +189,12 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chrome, headless=True)
         page = browser.new_page(viewport={'width':1024, 'height':1024}, device_scale_factor=1)
-        for variant in VARIANTS:
+        for variant in ([args.variant] if args.variant == 'original' else ('A', 'B', 'C')):
             folder = ICONS/variant
             folder.mkdir(parents=True, exist_ok=True)
             for small in (False, True):
                 source = folder/('small.svg' if small else 'source.svg')
-                source.write_text(svg(variant, small), encoding='utf-8')
+                source.write_text(original_svg(macos=True) if variant == 'original' else svg(variant, small), encoding='utf-8')
                 page.goto(source.as_uri())
                 page.locator('svg').screenshot(path=str(folder/('small-master.png' if small else '1024.png')), omit_background=True)
             master = Image.open(folder/'1024.png').convert('RGBA')
@@ -121,22 +212,38 @@ def main():
             subprocess.run(['/usr/bin/iconutil','-c','icns',str(iconset),'-o',str(folder/'AppIcon.icns')],check=True)
             # small master is a rendering intermediate, never shipped in the app.
             (folder/'small-master.png').unlink()
+        if args.variant == 'original':
+            web_source = ICONS/'original/web.svg'
+            web_source.write_text(original_svg(), encoding='utf-8')
+            page.set_viewport_size({'width':512, 'height':512})
+            page.goto(web_source.as_uri())
+            page.locator('svg').screenshot(path=str(ICONS/'original/web-rendered-512.png'), omit_background=True)
         browser.close()
     chosen = ICONS/args.variant
     shutil.copy2(chosen/'AppIcon.icns', ICONS/'AppIcon.icns')
     shutil.copy2(chosen/'source.svg', ICONS/'selected.svg')
     master = Image.open(chosen/'1024.png').convert('RGBA')
     for filename,size in [('app-icon-192.png',192),('app-icon-512.png',512),('apple-touch-icon.png',180),('favicon-32.png',32),('favicon-16.png',16)]:
-        source = Image.open(chosen/f'{size}.png') if size in SIZES else master.resize((size,size),Image.Resampling.LANCZOS)
-        source.save(ROOT/'static'/filename)
-    Image.open(chosen/'32.png').save(ROOT/'static/favicon.ico',format='ICO',sizes=[(16,16),(32,32)])
-    comparison(args.evidence_dir)
-    manifest = {'selected':args.variant,'pending_final_selection':True,'renderer':'Chromium SVG + Pillow Lanczos; offline',
+        if args.variant == 'original':
+            # Preserve the exact existing mobile icon. Its square background lets
+            # iOS apply its own mask; no macOS padding/shadow goes into web icons.
+            original = Image.open(chosen/'reference-512.png').convert('RGB')
+            if size == 512:
+                shutil.copy2(chosen/'reference-512.png', ROOT/'static'/filename)
+            else:
+                original.resize((size,size),Image.Resampling.LANCZOS).save(ROOT/'static'/filename)
+        else:
+            source = Image.open(chosen/f'{size}.png') if size in SIZES else master.resize((size,size),Image.Resampling.LANCZOS)
+            source.save(ROOT/'static'/filename)
+    Image.open(ROOT/'static/favicon-32.png').save(ROOT/'static/favicon.ico',format='ICO',sizes=[(16,16),(32,32)])
+    comparison(args.evidence_dir, args.variant)
+    manifest = {'selected':args.variant,'pending_final_selection':args.variant != 'original','renderer':'Chromium SVG + Pillow Lanczos; offline',
                 'icons':{str(path.relative_to(ROOT)):{'bytes':path.stat().st_size,'sha256':hashlib.sha256(path.read_bytes()).hexdigest()}
                          for path in sorted(ICONS.rglob('*')) if path.is_file() and path.suffix in {'.svg','.png','.icns'} and 'previews' not in path.parts}}
     (ICONS/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
     (args.evidence_dir/'generation.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    print(f'Generated A/B/C, selected {args.variant}; final selection pending Claude review.')
+    final = args.variant == "original"
+    print(f"Generated icon assets; selected {args.variant}; owner selection final: {final}.")
 
 
 if __name__=='__main__':

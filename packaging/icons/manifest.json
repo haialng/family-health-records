@@ -1,6 +1,6 @@
 {
-  "selected": "A",
-  "pending_final_selection": true,
+  "selected": "original",
+  "pending_final_selection": false,
   "renderer": "Chromium SVG + Pillow Lanczos; offline",
   "icons": {
     "packaging/icons/A/1024.png": {
@@ -84,8 +84,8 @@
       "sha256": "07d4794aefe56b39cbcadceac592ddbf8b05f2df007e53e10474606a6a142415"
     },
     "packaging/icons/AppIcon.icns": {
-      "bytes": 1101479,
-      "sha256": "a2687bc2a4402db166ef3b1c3d52f6f915ff24ded1b20b71d572b910c78cff9e"
+      "bytes": 188599,
+      "sha256": "fa59d22a68185fc56653b8df0c6012ef97cd906b18300738a54938ef8ef51e40"
     },
     "packaging/icons/B/1024.png": {
       "bytes": 352518,
@@ -247,9 +247,101 @@
       "bytes": 1974,
       "sha256": "995a21087821badb0ca52b71c875ebe5aed9e9246aa34ff97d433e44eefe7dc1"
     },
+    "packaging/icons/original/1024.png": {
+      "bytes": 29364,
+      "sha256": "7c85c66c2d033103caefdb266cfa76dc0304fbd87ff26cdc01f518c640d24a15"
+    },
+    "packaging/icons/original/128.png": {
+      "bytes": 7055,
+      "sha256": "c3175a2f8c5bd30c1c4e0c4119065ce1e85f87c23feb750a0640886b80f04a9e"
+    },
+    "packaging/icons/original/16.png": {
+      "bytes": 686,
+      "sha256": "91e3dc239b006b580ecf926e11f42a7e65c2889121ede6515bd029dff00a5986"
+    },
+    "packaging/icons/original/256.png": {
+      "bytes": 14176,
+      "sha256": "f5b5ff477e00d01f4c613a648d0926b54f127109784cf1311c0d8422be61e2d0"
+    },
+    "packaging/icons/original/32.png": {
+      "bytes": 1535,
+      "sha256": "3e0ee375b6cf2792fb02fedbf01415d67c5799f80c6af51a9497068da15d27d6"
+    },
+    "packaging/icons/original/512.png": {
+      "bytes": 30089,
+      "sha256": "284d0a772e14c7d38b6c8d6c9513771621e2045e780be9214888bd4c3b6132e8"
+    },
+    "packaging/icons/original/64.png": {
+      "bytes": 3176,
+      "sha256": "b4e9825435f441acf4b5ccc2b4645457f0212737e655fca6c66a3aad095b1181"
+    },
+    "packaging/icons/original/AppIcon.icns": {
+      "bytes": 188599,
+      "sha256": "fa59d22a68185fc56653b8df0c6012ef97cd906b18300738a54938ef8ef51e40"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_128x128.png": {
+      "bytes": 7055,
+      "sha256": "c3175a2f8c5bd30c1c4e0c4119065ce1e85f87c23feb750a0640886b80f04a9e"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_128x128@2x.png": {
+      "bytes": 14176,
+      "sha256": "f5b5ff477e00d01f4c613a648d0926b54f127109784cf1311c0d8422be61e2d0"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_16x16.png": {
+      "bytes": 686,
+      "sha256": "91e3dc239b006b580ecf926e11f42a7e65c2889121ede6515bd029dff00a5986"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_16x16@2x.png": {
+      "bytes": 1535,
+      "sha256": "3e0ee375b6cf2792fb02fedbf01415d67c5799f80c6af51a9497068da15d27d6"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_256x256.png": {
+      "bytes": 14176,
+      "sha256": "f5b5ff477e00d01f4c613a648d0926b54f127109784cf1311c0d8422be61e2d0"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_256x256@2x.png": {
+      "bytes": 30089,
+      "sha256": "284d0a772e14c7d38b6c8d6c9513771621e2045e780be9214888bd4c3b6132e8"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_32x32.png": {
+      "bytes": 1535,
+      "sha256": "3e0ee375b6cf2792fb02fedbf01415d67c5799f80c6af51a9497068da15d27d6"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_32x32@2x.png": {
+      "bytes": 3176,
+      "sha256": "b4e9825435f441acf4b5ccc2b4645457f0212737e655fca6c66a3aad095b1181"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_512x512.png": {
+      "bytes": 30089,
+      "sha256": "284d0a772e14c7d38b6c8d6c9513771621e2045e780be9214888bd4c3b6132e8"
+    },
+    "packaging/icons/original/AppIcon.iconset/icon_512x512@2x.png": {
+      "bytes": 29364,
+      "sha256": "7c85c66c2d033103caefdb266cfa76dc0304fbd87ff26cdc01f518c640d24a15"
+    },
+    "packaging/icons/original/reference-512.png": {
+      "bytes": 6351,
+      "sha256": "0d88a37f00742f307083afea272d25efc29f5e382315cc32e315ed6862182875"
+    },
+    "packaging/icons/original/small.svg": {
+      "bytes": 4078,
+      "sha256": "1ad03bfb54887726595514ed02286aa479c8b37d2def0b9b598dd1ca55b2b66d"
+    },
+    "packaging/icons/original/source.svg": {
+      "bytes": 4078,
+      "sha256": "1ad03bfb54887726595514ed02286aa479c8b37d2def0b9b598dd1ca55b2b66d"
+    },
+    "packaging/icons/original/web-rendered-512.png": {
+      "bytes": 6300,
+      "sha256": "070e76e5e769762e7a1fe2b290edf4a4a5cbe8c8b1c52abe4be9228628942c8d"
+    },
+    "packaging/icons/original/web.svg": {
+      "bytes": 3623,
+      "sha256": "1778e1490557d5d15cc9906ca291113a23dc31611fb632b692714da1ceb9d8a8"
+    },
     "packaging/icons/selected.svg": {
-      "bytes": 2065,
-      "sha256": "07d4794aefe56b39cbcadceac592ddbf8b05f2df007e53e10474606a6a142415"
+      "bytes": 4078,
+      "sha256": "1ad03bfb54887726595514ed02286aa479c8b37d2def0b9b598dd1ca55b2b66d"
     }
   }
 }

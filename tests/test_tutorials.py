@@ -1,5 +1,6 @@
 """教程测试仅用虚构临时配置，不联网、不读取真实档案。"""
 import json
+import re
 from pathlib import Path
 import sqlite3
 import sys
@@ -201,3 +202,15 @@ def test_legacy_list_indentation_does_not_rewrite_fenced_code(tutorial_app):
         result = str(tutorials.render_tutorial('```text\n   preserve these three spaces\n```'))
     assert '   preserve these three spaces' in result
     assert '    preserve these three spaces' not in result
+
+
+def test_all_published_callouts_have_no_visible_raw_markers(tutorial_app):
+    # Adjacent Markdown blockquotes need an explicit boundary in GitHub too.
+    for page in tutorials.TUTORIAL_ROOT.glob('[0-9]*.md'):
+        with tutorial_app.test_request_context():
+            rendered = str(tutorials.render_tutorial(page.read_text(encoding='utf-8')))
+        assert not re.search(r'\[!(NOTE|TIP|WARNING)\]', rendered), page.name
+    with tutorial_app.test_request_context():
+        rendered = str(tutorials.render_tutorial((tutorials.TUTORIAL_ROOT/'03-phone-at-home.md').read_text()))
+    assert rendered.count('class="tutorial-callout ') == 3
+    assert rendered.index('tutorial-summary') < rendered.index('tutorial-callout--tip')
