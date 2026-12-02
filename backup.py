@@ -24,6 +24,8 @@ from zoneinfo import ZoneInfo
 from datetime import datetime
 
 from cloud_sync import assert_local_data_dir
+import diagnostics
+import time
 
 DATA = Path.home() / "Library/Application Support/FamilyHealthRecords"
 KEYCHAIN_SERVICE = "FamilyHealthRecords.encrypted-backup"
@@ -469,12 +471,22 @@ def _create_backup(data_dir, password, keep):
 def backup_database(data_dir=DATA, password=None, keep=KEEP_DAYS):
     """Serialize automatic and manual backups, including retention changes."""
     data_dir = assert_local_data_dir(data_dir)
-    directory = data_dir / "backups"
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with (directory / ".backup.lock").open("a+") as lock:
-        os.chmod(directory / ".backup.lock", 0o600)
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        return _create_backup(data_dir, password, keep)
+    started = time.monotonic()
+    diagnostics.event(data_dir, 'backup', status='started', service='backup')
+    try:
+        directory = data_dir / "backups"
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with (directory / ".backup.lock").open("a+") as lock:
+            os.chmod(directory / ".backup.lock", 0o600)
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            result = _create_backup(data_dir, password, keep)
+    except Exception as error:
+        diagnostics.exception(data_dir, 'backup', error, status='error', service='backup',
+                              duration_ms=int((time.monotonic() - started) * 1000))
+        raise
+    diagnostics.event(data_dir, 'backup', status='success', service='backup',
+                      duration_ms=int((time.monotonic() - started) * 1000))
+    return result
 
 
 

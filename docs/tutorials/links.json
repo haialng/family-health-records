@@ -39,5 +39,6 @@
   "remote.maintenance": "07-update-uninstall#remote-maintenance",
   "tutorials.preference": "09-settings-center#offline-preference",
   "ai.prompts": "05-ai#organizing-instructions",
-  "ai.claude": "05-ai#claude"
+  "ai.claude": "05-ai#claude",
+  "diagnostics.export": "10-diagnostics#export-diagnostics"
 }

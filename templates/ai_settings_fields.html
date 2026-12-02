@@ -17,24 +17,26 @@
 {% if key_saved %}<label class="checkbox"><input type="checkbox" name="delete_key" value="1">删除当前接口已保存的密钥</label>{% endif %}
 <section class="cli-status-card" id="workbuddy-login" aria-labelledby="workbuddy-login-title">
 <h3 id="workbuddy-login-title">登录 WorkBuddy 账号</h3>
+<p class="alert notice"><strong>作者未完成实测</strong>：已接入官方命令行，作者登录后测试仍返回需要登录，原因尚未查清。建议优先用 Codex。</p>
 <p>本应用使用官方独立 CodeBuddy CLI。WorkBuddy 办公 App 的登录无法直接复用；请先按教程安装命令行，再用同一腾讯账号登录一次。</p>
 <label>WorkBuddy 账号站点<select name="codebuddy_site"><option value="cn"{% if ai_config.codebuddy_site != 'global' %} selected{% endif %}>中国站</option><option value="global"{% if ai_config.codebuddy_site == 'global' %} selected{% endif %}>海外站</option></select></label>
-<p>点击后会打开这台 Mac 的终端。请您输入 <code>/login</code>，自行在浏览器完成认证，再回到这里选择 WorkBuddy 和与登录时相同的站点，测试连接。</p>
+<p>先退出 WorkBuddy 桌面版，再点下方登录按钮。终端问是否信任文件夹时，选第 1 项；接着输入 <code>/login</code>，自行在浏览器完成认证。终端里看到登录成功才算完成，再回到这里选择 WorkBuddy 和与登录时相同的站点，测试连接。</p>
 <div class="actions"><button type="submit" class="button secondary" name="action" value="codebuddy_login" formnovalidate>登录 WorkBuddy 账号</button><a href="{{ tutorial_url('ai.codebuddy') }}" target="_blank" rel="noopener">查看教程 →</a></div>
 <p class="muted">登录只用于本应用专用目录。也可在上方填入官方 API Key，先保存再测试连接；应用不会自动安装 Node.js 或命令行。</p>
 </section>
 <section class="cli-status-list" aria-labelledby="cli-status-title">
 <h3 id="cli-status-title">本机客户端检测结果</h3>
-<p>先确认安装与登录，再测试连接。检查状态不会发送任何档案；测试连接只发送内置虚构报告。WorkBuddy 只有通过虚构病历整理和本地核对后才显示可用。</p>
+<p>先确认安装与登录，再测试连接。检查状态不会发送任何档案；测试连接只发送内置虚构报告。WorkBuddy 目前作者实测未跑通；本机只有通过虚构病历整理和本地核对后才显示可用。</p>
 {% for item in providers if item.id in ['codex','antigravity','codebuddy','claude'] %}
 <article class="cli-status-card" data-provider="{{ item.id }}" data-state="{{ item.state }}">
 <div class="cli-status-heading"><strong>{{ item.label }}</strong><span class="cli-state cli-state-{{ item.state }}">{{ item.status }}</span></div>
+{% if item.id == 'codebuddy' %}<p><strong>作者未完成实测</strong>，已接入官方命令行，作者实测未跑通，建议优先用 Codex。</p>{% endif %}
 {% if item.reason %}<p>{{ item.reason }}</p>{% endif %}<p>{{ item.next_step }}</p>
 <a href="{{ tutorial_url('ai.' + item.id) }}" target="_blank" rel="noopener">查看教程 →</a>
 </article>{% endfor %}
 <p><button type="submit" class="button secondary" name="action" value="refresh_detection">重新检测客户端</button></p>
 </section>
-{% if test_result %}<div class="alert {{ 'success' if test_result.ok else 'error' }}" role="status">{{ test_result.message }}</div>{% endif %}
+{% if test_result %}<div class="alert {{ 'success' if test_result.ok else 'error' }}" role="status">{{ test_result.message }}{% if not test_result.ok %} <a href="{{ url_for('diagnostics_preview') }}">导出诊断日志</a>{% endif %}</div>{% endif %}
 
 <section id="organizing-instructions" class="stack">
   <div class="actions"><h3>整理指令</h3><span>预设版本 {{ prompt_version }}</span><a class="button secondary" href="{{ tutorial_url('ai.prompts') }}" target="_blank" rel="noopener">查看教程</a></div>

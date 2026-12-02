@@ -216,7 +216,9 @@ def test_prepare_login_no_proxy_key_or_host_environment_written(setup):
     with patch.object(cb,'find',return_value=path),patch.dict(os.environ,{'HTTPS_PROXY':'https://fictional:secret@invalid','CODEBUDDY_API_KEY':'host-secret'}):
         command=cb.prepare_login(setup[1])
     assert command['argv']==[path]
-    assert not set(command['env'])-{'HOME','CODEBUDDY_CONFIG_DIR','PATH','LANG','LC_ALL','TMPDIR','CODEBUDDY_INTERNET_ENVIRONMENT','CODEBUDDY_DISABLE_PARENT_MEMORY','CODEBUDDY_API_KEY_HELPER_DISABLED','CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE'}
+    assert not set(command['env'])-{'HOME','CODEBUDDY_CONFIG_DIR','PATH','LANG','LC_ALL','TMPDIR','CODEBUDDY_INTERNET_ENVIRONMENT','CODEBUDDY_DISABLE_PARENT_MEMORY','CODEBUDDY_API_KEY_HELPER_DISABLED','CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE','CODEBUDDY_DISABLE_PLUGIN_INSTALLS','CODEBUDDY_SKIP_BUILTIN_MARKETPLACE'}
+    assert command['env']['CODEBUDDY_DISABLE_PLUGIN_INSTALLS'] == '1'
+    assert command['env']['CODEBUDDY_SKIP_BUILTIN_MARKETPLACE'] == '1'
     assert 'secret' not in json.dumps(command)
     (Path(command['cwd'])/'not-empty').write_text('fictional')
     with patch.object(cb,'find',return_value=path),pytest.raises(ValueError):cb.prepare_login(setup[1])
@@ -396,3 +398,39 @@ def test_only_empty_official_plugin_scaffold_is_accepted(setup):
     extra.rmdir()
     marketplaces.rmdir();marketplaces.symlink_to(setup[0],target_is_directory=True)
     with pytest.raises(cb.UnsafeProfile):cb.inspect_profile(config)
+
+
+def test_status_separates_login_test_install_and_privacy(setup):
+    root, config, _ = setup
+    path = '/fictional/codebuddy'
+    caps = {'supported': True, 'version': '2.188', 'help_sha256': 'fictional'}
+    with patch.object(cb, 'capabilities', return_value=caps):
+        row = cb.status({}, path)
+        assert row['status'] == '还没登录'
+        profile = Path(config['codebuddy_profile'])
+        row = cb.status(config, path)
+        assert row['status'] == '还没登录'
+        profile.mkdir(parents=True)
+        cb.invalidate(config)
+        row = cb.status(config, path)
+        assert row['status'] == '待测试连接'
+        cb.remember(config, path, 'auth_required', {'capabilities': caps})
+        assert cb.status(config, path)['status'] == '还没登录'
+        cb.invalidate(config)
+        hooks = profile/'hooks.json'
+        hooks.write_text('{}')
+        row = cb.status(config, path)
+        assert row['status'] == '为保护隐私已停用'
+        assert 'Hook' in row['reason'] and str(hooks) in row['reason']
+        assert '干净' in row['next_step']
+        hooks.unlink()
+        settings = profile/'settings.json'
+        settings.write_text('{bad-json')
+        assert cb.status(config, path)['status'] == '需要检查安装'
+        settings.write_text('{"mcpServers":{}}')
+        row = cb.status(config, path)
+        assert row['status'] == '为保护隐私已停用'
+        assert 'MCP' in row['reason'] and str(settings) in row['reason']
+        settings.unlink()
+    with patch.object(cb, 'capabilities', return_value={'supported': False}):
+        assert cb.status(config, path)['status'] == '需要检查安装'

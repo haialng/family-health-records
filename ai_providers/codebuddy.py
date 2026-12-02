@@ -30,7 +30,34 @@ _LOCK = Lock()
 
 
 class UnsafeProfile(ValueError):
-    pass
+    """A rejected profile; customizations are distinguished from unreadable paths."""
+    def __init__(self, message, *, category='', path=None):
+        super().__init__(message)
+        self.category = category
+        self.path = path
+
+
+def _display_path(path):
+    value = str(path)
+    home = str(Path.home())
+    return '~' + value[len(home):] if value == home or value.startswith(home + '/') else value
+
+
+def _custom_categories(value):
+    names = {'hooks': 'Hook', 'plugins': '插件', 'enabledplugins': '插件',
+             'mcpservers': 'MCP', 'mcp': 'MCP', 'rules': 'rules',
+             'apikeyhelper': 'API Key helper', 'models': '自定义模型',
+             'skills': 'skills', 'commands': 'commands'}
+    found = set()
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if str(key).lower() in names:
+                found.add(names[str(key).lower()])
+            found.update(_custom_categories(item))
+    elif isinstance(value, list):
+        for item in value:
+            found.update(_custom_categories(item))
+    return found
 
 
 def profile_path(config, create=False):
@@ -51,16 +78,7 @@ def profile_path(config, create=False):
 
 
 def _custom_setting(value):
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if str(key).lower() in {'hooks', 'plugins', 'enabledplugins', 'mcpservers', 'mcp',
-                                     'rules', 'apikeyhelper', 'models', 'skills', 'commands'}:
-                return True
-            if _custom_setting(item):
-                return True
-    elif isinstance(value, list):
-        return any(_custom_setting(item) for item in value)
-    return False
+    return bool(_custom_categories(value))
 
 
 def inspect_profile(config, create=False):
@@ -92,7 +110,10 @@ def inspect_profile(config, create=False):
             if empty_plugins and path in {plugins, marketplaces}:
                 continue
             if re.search(r'(^|[._-])(hooks?|plugins?|mcp|rules|skills|commands)([._-]|$)', lower) or lower in {'agents.md', 'codebuddy.md', 'models.json'}:
-                raise UnsafeProfile('专用目录出现 Hook、插件、MCP 或 rules 配置，已拒绝运行；请使用干净的专用登录目录。')
+                category = ('Hook' if 'hook' in lower else '插件' if 'plugin' in lower else
+                            'MCP' if 'mcp' in lower else 'rules' if 'rules' in lower or lower in {'agents.md', 'codebuddy.md'} else
+                            'skills' if 'skill' in lower else 'commands' if 'command' in lower else '自定义模型')
+                raise UnsafeProfile(f'发现 {category}：{_display_path(path)}。请换一个干净的专用登录目录。', category=category, path=path)
             if lower in {'.codebuddy.json', 'config.json'} and path.parent == root:
                 raise UnsafeProfile('专用目录出现无法安全核验的自定义配置，已拒绝运行。')
             if lower in {'settings.json', 'settings.local.json'} and path.is_file():
@@ -100,10 +121,14 @@ def inspect_profile(config, create=False):
                     if path.stat().st_size > 262144:
                         raise ValueError('large')
                     value = json.loads(path.read_text(encoding='utf-8'))
-                    if not isinstance(value, dict) or _custom_setting(value):
-                        raise ValueError('custom settings')
+                    if not isinstance(value, dict):
+                        raise ValueError('invalid settings')
+                    categories = _custom_categories(value)
                 except (OSError, ValueError, UnicodeError, RecursionError):
-                    raise UnsafeProfile('专用目录设置无法安全核验，或包含 Hook、插件、MCP、rules 配置，已拒绝运行。') from None
+                    raise UnsafeProfile(f'专用目录设置无法读取或格式有误：{_display_path(path)}。请检查该文件。') from None
+                if categories:
+                    category = '、'.join(sorted(categories))
+                    raise UnsafeProfile(f'发现 {category}：{_display_path(path)}。请换一个干净的专用登录目录。', category=category, path=path)
     return root
 
 
@@ -122,7 +147,7 @@ def child_environment(executable, config, directory, *, api_key=''):
                CODEBUDDY_DISABLE_BACKGROUND_TASKS='1', CODEBUDDY_DISABLE_SHELL_SNAPSHOT='1',
                CODEBUDDY_DISABLE_TRACE_COLLECTOR='1', CODEBUDDY_DISABLE_FILE_LOGS='1',
                CODEBUDDY_DISABLE_LOCAL_STORAGE='1', CODEBUDDY_DISABLE_USER_STATE='1',
-               CODEBUDDY_DISABLE_PLUGIN_INSTALLS='1')
+               CODEBUDDY_DISABLE_PLUGIN_INSTALLS='1', CODEBUDDY_SKIP_BUILTIN_MARKETPLACE='1')
     if config.get('codebuddy_site', 'cn') == 'cn':
         env['CODEBUDDY_INTERNET_ENVIRONMENT'] = 'internal'
     if api_key:
@@ -385,19 +410,25 @@ def status(config, path=None):
             result['reason'] = '已检测到 WorkBuddy 桌面版。它的登录不能直接给本应用用，需要再装官方命令行并用同一账号登录一次。'
         return result
     try:
-        caps = capabilities(path, timeout=max(0, cli._timeout(3)), config=config)
-    except (OSError, ValueError, TimeoutError):
-        caps = {'supported': False, 'reason': 'unsafe_profile', 'version': '', 'missing': []}
-    result['capabilities'] = caps
-    if not caps['supported']:
-        result.update(state='disabled', status='被隔离策略禁用', reason='独立 CLI 无法安全运行或不支持所需隔离参数。',
-                      next_step='升级官方独立 CLI 并检查 Node.js；本应用不会减少隔离参数继续运行。')
+        profile = inspect_profile(config)
+    except (OSError, UnsafeProfile, TimeoutError) as exc:
+        category = getattr(exc, 'category', '')
+        missing = not config.get('codebuddy_profile')
+        result.update(state='not_logged_in' if missing else 'disabled',
+                      status='还没登录' if missing else '为保护隐私已停用' if category else '需要检查安装',
+                      reason=str(exc),
+                      next_step='点击登录 WorkBuddy 账号，建立专用登录目录后测试连接。' if missing else
+                                '请换一个干净的专用目录，再登录并测试连接。' if category else
+                                '请检查专用目录的权限、文件格式和安装；原目录中的文件会保留。')
         return result
     try:
-        inspect_profile(config)
-    except (OSError, UnsafeProfile, TimeoutError) as exc:
-        result.update(state='disabled', status='被隔离策略禁用', reason=str(exc),
-                      next_step='从本应用打开专用登录；若目录存在自定义配置，请使用干净的专用目录。')
+        caps = capabilities(path, timeout=max(0, cli._timeout(3)), config=config)
+    except (OSError, ValueError, TimeoutError):
+        caps = {'supported': False, 'reason': 'runtime_error', 'version': '', 'missing': []}
+    result['capabilities'] = caps
+    if not caps['supported']:
+        result.update(state='disabled', status='需要检查安装', reason='独立 CLI 无法启动、缺少 Node.js，或版本不支持所需参数。',
+                      next_step='按教程检查 Node.js 和官方独立 CLI，升级后重新检测。')
         return result
     result['config_save_allowed'] = True
     previous = receipt(config, path)
@@ -413,10 +444,10 @@ def status(config, path=None):
                           next_step='可以保存设置；登录、版本、网络变化后请重新测试连接。')
             return result
         if state == 'auth_required':
-            result.update(state='not_logged_in', status='已安装但未登录', reason='独立 CLI 本次调用缺少有效认证；这不代表 WorkBuddy App 未登录。',
+            result.update(state='not_logged_in', status='还没登录', reason='独立 CLI 本次调用缺少有效认证；这不代表 WorkBuddy App 未登录。',
                           next_step='点击登录 WorkBuddy 账号，在专用配置下完成浏览器认证，再测试连接。')
             return result
-    result.update(state='disabled', status='被隔离策略禁用', reason='已安装独立 CLI，尚未通过本应用专用配置的虚构病历连接测试。',
+    result.update(state='disabled' if profile.exists() else 'not_logged_in', status='待测试连接' if profile.exists() else '还没登录', reason='已安装独立 CLI，尚未通过本应用专用目录的虚构病历连接测试。',
                   next_step='先完成专用登录，再点测试连接；安装或 App 已登录都不能证明本应用可用。')
     return result
 
@@ -441,7 +472,8 @@ def prepare_login(config):
     full_env = child_environment(path, config, work)
     names = {'HOME', 'CODEBUDDY_CONFIG_DIR', 'PATH', 'LANG', 'LC_ALL', 'TMPDIR',
              'CODEBUDDY_INTERNET_ENVIRONMENT', 'CODEBUDDY_DISABLE_PARENT_MEMORY',
-             'CODEBUDDY_API_KEY_HELPER_DISABLED', 'CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE'}
+             'CODEBUDDY_API_KEY_HELPER_DISABLED', 'CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE',
+             'CODEBUDDY_DISABLE_PLUGIN_INSTALLS', 'CODEBUDDY_SKIP_BUILTIN_MARKETPLACE'}
     env = {key: value for key, value in full_env.items() if key in names}
     return {'argv': [path], 'env': env, 'cwd': str(work)}
 

@@ -129,6 +129,8 @@ def settings_cards(db, directory, brand=None):
 
 def register(app, path, *, database, admin_required, local_request):
     import desktop_runtime
+    import diagnostics_routes
+    diagnostics_routes.register(app, path, database=database, admin_required=admin_required, local_request=local_request)
 
     def cards():
         return settings_cards(database(), path.parent, desktop_runtime.brand())

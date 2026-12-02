@@ -159,3 +159,10 @@
   .cli-state-not_logged_in { color: #f3d39b; background: #3b3020; border-color: #77603a; }
   .cli-state-disabled { color: #ffc0c0; background: #492d32; border-color: #8e575c; }
 }
+
+.documentation-settings .diagnostics-dialog { width: min(46rem, calc(100vw - 2rem)); max-height: calc(100dvh - 3rem); margin: auto; overflow: auto; box-sizing: border-box; border: 1px solid var(--line, #ddd); border-radius: 16px; color: inherit; }
+.diagnostics-dialog::backdrop { background: rgba(20, 25, 30, .32); }
+
+.diagnostics-summary { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 18rem; overflow: auto; }
+.diagnostics-filename { overflow-wrap: anywhere; }
+@media (max-width: 600px) { .diagnostics-summary { max-height: 12rem; } }

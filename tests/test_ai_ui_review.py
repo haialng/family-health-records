@@ -16,7 +16,7 @@ def _providers(config=None):
     site=(config or {}).get('codebuddy_site','cn')
     return [{'id':'off','label':'关闭','available':True,'path':'','state':'ready','status':'可用','reason':'','next_step':''},
             {'id':'codebuddy','label':'WorkBuddy','available':False,'path':'/fictional/codebuddy',
-             'state':'disabled','status':'被隔离策略禁用','reason':'review-site-'+site,
+             'state':'disabled','status':'待测试连接','reason':'review-site-'+site,
              'next_step':'test','config_save_allowed':True}]
 
 
@@ -59,6 +59,11 @@ def test_first_save_then_test_and_site_key_status_are_consistent(ui):
     assert tests[-1]['codebuddy_site']=='global' and tests[-1]['keychain_account']!=cn_account
     assert 'value="global" selected' in text and 'review-site-global' in text and 'review-site-cn' not in text
     assert '已有保存的密钥' not in text
+    assert '待测试连接' in text and '被隔离策略禁用' not in text
+    assert '作者未完成实测' in text and '建议优先用 Codex' in text
+    assert '先退出 WorkBuddy 桌面版' in text and '选第 1 项' in text
+    assert '终端里看到登录成功才算完成' in text
+    assert '导出诊断日志' in text
     # Running a test does not silently change the saved provider/site.
     with health.open_db(application.config['DB_PATH']) as db:assert health.load_ai_config(db)['codebuddy_site']=='cn'
 
@@ -68,6 +73,7 @@ def test_wizard_test_context_tracks_submitted_site(ui):
     result=post('/setup/ai',{'action':'test','provider':'codebuddy','consent':'1','codebuddy_site':'global'})
     text=result.get_data(as_text=True)
     assert tests[-1]['codebuddy_site']=='global'
+    assert '作者未完成实测' in text and '导出诊断日志' in text
     assert 'value="global" selected' in text and 'review-site-global' in text and 'review-site-cn' not in text
 
 

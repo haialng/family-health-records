@@ -133,6 +133,27 @@ else:
                         self.assertEqual(providers.structured({}, SCHEMA, "测试"), {})
                         find.assert_not_called()
 
+    def test_malformed_cli_output_is_logged_as_format_error(self):
+        for provider in CLI_PROVIDERS:
+            with self.subTest(provider=provider):
+                self.assertEqual(self.call_cli(provider, 'malformed'), {})
+                record = json.loads((self.root/'data/logs/app.log').read_text().splitlines()[-1])
+                self.assertEqual(record['status'], 'format_error')
+
+    def test_connection_category_preserves_format_and_generic_failures(self):
+        for mode, expected, output in (('malformed', 'format_error', None),
+                                       ('error', 'error', None),
+                                       ('success', 'format_error', {'hospital': 'wrong fictional hospital'})):
+            with self.subTest(mode=mode):
+                executable = self.fake_cli('codex', mode=mode, output=output)
+                config = {'provider': 'codex', 'consent': True,
+                          'codebuddy_profile': str(self.root/'data/ai/codebuddy-profile')}
+                with patch.object(providers, '_find_cli', return_value=executable):
+                    result = providers.test_connection(config, timeout=3)
+                self.assertFalse(result['ok'])
+                self.assertEqual(result['state'], 'failed')
+                self.assertEqual(result['category'], expected)
+
     def test_every_cli_success_uses_isolated_directory_and_safe_arguments(self):
         for provider in CLI_PROVIDERS:
             with self.subTest(provider=provider):
@@ -176,7 +197,7 @@ else:
 
     def test_antigravity_global_customizations_disable_execution_and_detection(self):
         executable = self.fake_cli('antigravity')
-        with patch.object(providers, '_agy_customizations_present', return_value=True):
+        with patch.object(providers, '_agy_customizations_present', return_value=True), patch.object(providers, '_agy_customization_details', return_value=['Hook：~/fictional/hooks.json']):
             with patch.object(providers, '_find_cli', return_value=executable):
                 found = next(row for row in providers.detect() if row['id'] == 'antigravity')
                 self.assertFalse(found['available'])
@@ -460,3 +481,46 @@ main()
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_ai_diagnostics_capture_only_status_duration_and_safe_stack(tmp_path):
+    import diagnostics
+    config = {'provider': 'codex', 'consent': True,
+              'codebuddy_profile': str(tmp_path/'ai/codebuddy-profile')}
+    schema = {'type': 'object', 'properties': {'hospital': {'type': 'string'}},
+              'required': ['hospital'], 'additionalProperties': False}
+    sentinel = 'FICTIONAL_CLINICAL_INPUT_AND_KEY_DO_NOT_LOG'
+    cases = [('success', '连接成功，虚构文字已返回有效结构。', {'hospital': 'fictional'}),
+             ('auth_required', '客户端尚未登录或登录失效。', {}),
+             ('timeout', '整理超时；原件仍可继续归档。', {}),
+             ('quota', '客户端额度或服务容量不足。', {}),
+             ('format_error', '客户端未返回有效的 JSON 结果。', {})]
+    for expected, message, draft in cases:
+        def respond(*args, **kwargs):
+            providers._STATUS.set(message)
+            return draft
+        with providers.using(config), patch.object(providers, '_run_cli', side_effect=respond):
+            providers.structured({'source': sentinel}, schema, sentinel, timeout=1)
+        lines = (tmp_path/'logs/app.log').read_text().splitlines()
+        record = json.loads(lines[-1])
+        assert record['event'] == 'ai_call' and record['status'] == expected
+        assert record['service'] == 'codex' and isinstance(record['duration_ms'], (int, float))
+    with providers.using(config), patch.object(providers, '_run_cli', side_effect=RuntimeError(sentinel)):
+        assert providers.structured({'source': sentinel}, schema, sentinel, timeout=1) == {}
+    log = (tmp_path/'logs/app.log').read_text()
+    assert sentinel not in log and 'fictional' not in log
+    record = json.loads(log.splitlines()[-1])
+    assert record['status'] == 'error' and record['error_type'] == 'RuntimeError'
+    assert record['stack'] and set(record['stack'][-1]) == {'file', 'line', 'function'}
+    with providers.using({'provider': 'off'}), patch.object(diagnostics, 'event') as emit:
+        assert providers.structured({'source': sentinel}, schema, sentinel, timeout=1) == {}
+        emit.assert_not_called()
+
+
+def test_unwritable_ai_log_does_not_interrupt_structured_result(tmp_path):
+    import diagnostics
+    config = {'provider': 'codex', 'consent': True,
+              'codebuddy_profile': str(tmp_path/'ai/codebuddy-profile')}
+    with providers.using(config), patch.object(providers, '_run_cli', return_value=RESULT), \
+         patch.object(diagnostics, 'event', side_effect=PermissionError('fictional log failure')):
+        assert providers.structured({'source': SOURCE}, SCHEMA, 'fictional', timeout=1) == RESULT

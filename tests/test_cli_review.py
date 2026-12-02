@@ -72,11 +72,13 @@ def test_unknown_and_negative_auth_stay_distinct_with_connection_receipt(status,
         rows = {item['id']: item for item in ai.detect()}
     assert rows['claude']['state'] == expected
     if status is None:
-        assert rows['claude']['status'] != '已安装但未登录'
+        assert rows['claude']['status'] == ('已安装且可用' if recently else '待测试连接')
+    elif status is False:
+        assert rows['claude']['status'] == '还没登录'
 
 
 def test_recent_connection_cannot_override_antigravity_isolation():
-    with patch.object(ai, '_find_cli', return_value='/fictional/agy'), patch.object(ai, '_agy_customizations_present', return_value=True), patch.object(cli, 'login_state', return_value=(None, 'unknown')), patch.object(cli, 'recently_connected', return_value=True):
+    with patch.object(ai, '_find_cli', return_value='/fictional/agy'), patch.object(ai, '_agy_customizations_present', return_value=True), patch.object(ai, '_agy_customization_details', return_value=['Hook：~/fictional/hooks.json']), patch.object(cli, 'login_state', return_value=(None, 'unknown')), patch.object(cli, 'recently_connected', return_value=True):
         row = next(item for item in ai.detect() if item['id'] == 'antigravity')
     assert row['state'] == 'disabled'
     assert 'Hook' in row['reason']
@@ -197,3 +199,19 @@ def test_auth_positive_json_also_requires_successful_exit(field, exitcode, logge
     assert state is expected
     if expected is None:
         assert reason
+
+
+def test_antigravity_privacy_status_names_actual_category_and_directory(tmp_path):
+    hook = tmp_path/'.gemini/config/hooks.json'
+    hook.parent.mkdir(parents=True)
+    hook.write_text('fictional content must not be opened')
+    with patch.object(Path, 'home', return_value=tmp_path), patch.object(ai, '_find_cli', return_value='/fictional/agy'):
+        row = next(item for item in ai.detect() if item['id'] == 'antigravity')
+    assert row['status'] == '为保护隐私已停用'
+    assert 'Hook' in row['reason'] and '~/.gemini/config/hooks.json' in row['reason']
+
+
+def test_found_but_unstartable_client_requires_install_check():
+    with patch.object(ai, '_find_cli', return_value=None), patch.object(cli, 'candidates', return_value=['/fictional/cli']):
+        rows = {item['id']: item for item in ai.detect()}
+    assert rows['codex']['status'] == '需要检查安装'

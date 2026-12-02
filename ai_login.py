@@ -22,12 +22,13 @@ def open_terminal(prepared, directory):
     env = prepared['env']
     allowed = {'HOME', 'CODEBUDDY_CONFIG_DIR', 'PATH', 'LANG', 'LC_ALL', 'TMPDIR',
                'CODEBUDDY_INTERNET_ENVIRONMENT', 'CODEBUDDY_DISABLE_PARENT_MEMORY',
-               'CODEBUDDY_API_KEY_HELPER_DISABLED', 'CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE'}
+               'CODEBUDDY_API_KEY_HELPER_DISABLED', 'CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE',
+               'CODEBUDDY_DISABLE_PLUGIN_INSTALLS', 'CODEBUDDY_SKIP_BUILTIN_MARKETPLACE'}
     if set(env) - allowed or not prepared.get('argv'):
         raise ValueError('登录环境包含不允许的配置。')
     command = ['/usr/bin/env', '-i', *(f'{k}={v}' for k,v in sorted(env.items())), *prepared['argv']]
     script = '#!/bin/sh\n' + 'cd ' + shlex.quote(str(prepared['cwd'])) + ' || exit 1\n'
-    script += "printf '%s\\n' '请在 CodeBuddy 中输入 /login，并自行完成浏览器登录。登录后回到家庭健康档案测试连接。'\n"
+    script += "printf '%s\\n' '先退出 WorkBuddy 桌面版。终端询问是否信任文件夹时选第 1 项，再输入 /login 并自行完成浏览器登录。终端里看到登录成功才算完成，再回到家庭健康档案测试连接。'\n"
     script += shlex.join(command) + '\n'
     script += "printf '%s\\n' '登录进程已结束，可以关闭此终端窗口。'\n"
     fd, filename = tempfile.mkstemp(prefix='codebuddy-login-', suffix='.command', dir=directory)

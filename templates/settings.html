@@ -5,7 +5,7 @@
 <div class="documentation-settings">
 <header class="page-head"><div><h1>设置</h1><p>管理 AI 整理、本机加密备份、云同步与远程配置。</p></div></header>
 <p class="actions"><a class="button secondary" href="{{ url_for('settings_center') }}">返回设置中心</a><a class="button secondary" href="{{ tutorial_url('settings.center') }}" target="_blank" rel="noopener">查看教程</a></p>
-{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}<p><a class="button secondary" href="{{ url_for('diagnostics_preview') }}">导出诊断日志</a></p></div>{% endif %}
 <section class="panel setup-panel"><h2 id="ai-settings">AI 整理</h2><a class="button secondary" href="{{ tutorial_url('ai.overview') }}" target="_blank" rel="noopener">查看教程</a><form method="post" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}">{% include 'ai_settings_fields.html' %}<div class="actions"><button class="button primary" name="action" value="save">保存 AI 设置</button><button class="button secondary" name="action" value="test">测试连接（虚构报告）</button></div></form></section>
 {% include 'cloud_settings.html' %}
 {% include 'lan_settings.html' %}

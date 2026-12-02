@@ -8,7 +8,7 @@
 <ol class="setup-progress" aria-label="首次设置进度">
 {% for key,label in [('admin','建管理员'),('family','添加家人'),('ai','选择 AI'),('storage','存放与备份'),('done','完成')] %}<li{% if step == key %} aria-current="step"{% endif %}>{{ label }}</li>{% endfor %}
 </ol>
-{% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+{% if error %}<div class="alert error" role="alert">{{ error }}<p><a class="button secondary" href="{{ url_for('diagnostics_preview') }}">导出诊断日志</a></p></div>{% endif %}
 {% if step == 'family' %}
 <h2>添加家人</h2><p><a class="button secondary tutorial-link" href="{{ tutorial_url('setup.family') }}" target="_blank" rel="noopener">查看教程</a></p><p>可以先建立档案，之后在「家人与账号」中开通登录账号；也可以跳过。</p>
 <ul>{% for person in people %}<li>{{ person.name }}</li>{% endfor %}</ul>

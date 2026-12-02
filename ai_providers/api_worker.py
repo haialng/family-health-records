@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import sys
 from time import monotonic
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 # Parent invokes this file by absolute path from an empty temporary directory.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -24,7 +24,13 @@ def main():
                     message = providers._STATUS.get()
                     envelope["status"] = "missing_key" if "密钥" in message else "missing_model" if "模型名称" in message else "ok"
     except HTTPError as error:
-        envelope["status"] = "unauthorized" if error.code in {401, 403} else "service_error"
+        envelope["status"] = "unauthorized" if error.code in {401, 403} else "quota" if error.code == 429 else "service_error"
+    except TimeoutError:
+        envelope["status"] = "timeout"
+    except URLError as error:
+        envelope["status"] = "timeout" if isinstance(error.reason, TimeoutError) else "service_error"
+    except OSError:
+        envelope["status"] = "service_error"
     except Exception:
         pass
     sys.stdout.write(json.dumps(envelope, ensure_ascii=False))

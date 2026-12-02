@@ -123,3 +123,80 @@ class AbsoluteDeadline(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+def test_real_api_worker_retains_http_and_json_error_categories(tmp_path):
+    response_state = {'code': 429, 'body': b'FICTIONAL_PRIVATE_RESPONSE_DO_NOT_LOG'}
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            self.send_response(response_state['code'])
+            self.end_headers()
+            self.wfile.write(response_state['body'])
+        def log_message(self, *_):
+            pass
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for code, expected in ((401, 'auth_required'), (403, 'auth_required'),
+                               (429, 'quota'), (503, 'error'), (200, 'format_error')):
+            response_state['code'] = code
+            directory = tmp_path/str(code)
+            config = {'provider': 'ollama', 'model': 'fictional',
+                      'base_url': f'http://127.0.0.1:{server.server_port}/v1',
+                      'codebuddy_profile': str(directory/'ai/codebuddy-profile')}
+            with providers.using(config):
+                assert providers.structured(SOURCE, SCHEMA, 'fictional', timeout=3) == {}
+            log = (directory/'logs/app.log').read_text()
+            assert json.loads(log.splitlines()[-1])['status'] == expected
+            assert 'FICTIONAL_PRIVATE_RESPONSE_DO_NOT_LOG' not in log
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+    assert not thread.is_alive()
+
+
+def test_real_api_worker_preserves_typed_timeouts_and_network_errors(tmp_path):
+    for mode, expected in (('timeout', 'timeout'), ('url-timeout', 'timeout'), ('network', 'error')):
+        wrapper = tmp_path/(mode+'.py')
+        wrapper.write_text('import sys\nfrom urllib.error import URLError\n'
+                           'sys.path.insert(0,'+repr(str(Path(providers.__file__).resolve().parents[1]))+')\n'
+                           'import ai_providers as p\n'
+                           'def fail(*args, **kwargs):\n'
+                           '    reason = TimeoutError("FICTIONAL_PRIVATE_ERROR_DO_NOT_LOG")\n'
+                           + ('    raise reason\n' if mode == 'timeout' else
+                              '    raise URLError(reason)\n' if mode == 'url-timeout' else
+                              '    raise URLError(OSError("FICTIONAL_PRIVATE_ERROR_DO_NOT_LOG"))\n') +
+                           'p._api_request_sync=fail\nfrom ai_providers.api_worker import main\nmain()\n')
+        directory = tmp_path/mode
+        config = {'provider': 'ollama', 'model': 'fictional',
+                  'codebuddy_profile': str(directory/'ai/codebuddy-profile')}
+        with providers.using(config), patch.object(providers, '_api_worker_command', return_value=[sys.executable, str(wrapper)]):
+            assert providers.structured(SOURCE, SCHEMA, 'fictional', timeout=3) == {}
+        log = (directory/'logs/app.log').read_text()
+        assert json.loads(log.splitlines()[-1])['status'] == expected
+        assert 'FICTIONAL_PRIVATE_ERROR_DO_NOT_LOG' not in log
+
+
+def test_parent_structured_classifies_typed_failures_without_raw_errors(tmp_path):
+    from urllib.error import HTTPError, URLError
+    sentinel = 'FICTIONAL_ERROR_DETAIL_DO_NOT_LOG'
+    cases = [(HTTPError('https://invalid.example', 401, sentinel, {}, None), 'auth_required'),
+             (HTTPError('https://invalid.example', 403, sentinel, {}, None), 'auth_required'),
+             (HTTPError('https://invalid.example', 429, sentinel, {}, None), 'quota'),
+             (HTTPError('https://invalid.example', 503, sentinel, {}, None), 'error'),
+             (TimeoutError(sentinel), 'timeout'),
+             (URLError(TimeoutError(sentinel)), 'timeout'),
+             (URLError(OSError(sentinel)), 'error'),
+             (json.JSONDecodeError(sentinel, sentinel, 0), 'format_error')]
+    for number, (error, expected) in enumerate(cases):
+        directory = tmp_path/str(number)
+        config = {'provider': 'ollama', 'model': 'fictional',
+                  'codebuddy_profile': str(directory/'ai/codebuddy-profile')}
+        with providers.using(config), patch.object(providers, '_api_request', side_effect=error):
+            assert providers.structured(SOURCE, SCHEMA, 'fictional', timeout=1) == {}
+        log = (directory/'logs/app.log').read_text()
+        assert json.loads(log.splitlines()[-1])['status'] == expected
+        assert sentinel not in log

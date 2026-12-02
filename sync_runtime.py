@@ -14,6 +14,7 @@ from threading import Event, Lock, Thread
 import background_jobs as jobs
 import backup
 import cloud_sync
+import diagnostics
 
 _registry = {}
 _registry_lock = Lock()
@@ -115,7 +116,8 @@ def _tick(data_dir, wake_jobs, *, force_backup=False):
                 raise ValueError('同步位置未设置。')
             root = Path(cloud['root'])
             cloud_sync.prepare_sync_root(root, data_dir)
-        except Exception:
+        except Exception as error:
+            diagnostics.exception(data_dir, 'cloud_sync', error, status='error', service='sync')
             errors.append('云同步位置不可用，请检查云盘客户端和文件夹权限。')
             root = None
     today = datetime.now().astimezone().date().isoformat()
@@ -126,7 +128,8 @@ def _tick(data_dir, wake_jobs, *, force_backup=False):
         try:
             result = backup.backup_database(data_dir)
             current.update(backup=result, backup_day=today, backup_time=datetime.now().astimezone().isoformat())
-        except Exception:
+        except Exception as error:
+            diagnostics.exception(data_dir, 'backup', error, status='error', service='backup')
             errors.append('本机加密备份失败，请检查钥匙串授权和磁盘空间。')
     if root and enabled and current.get('backup', {}).get('file'):
         try:
@@ -136,7 +139,8 @@ def _tick(data_dir, wake_jobs, *, force_backup=False):
             if target.is_symlink() or not target.is_file() or cloud_sync._digest(target) != current['backup']['sha256']:
                 cloud_sync.copy_encrypted_backup(source, root, data_dir)
             current['cloud_backup'] = source.name
-        except Exception:
+        except Exception as error:
+            diagnostics.exception(data_dir, 'cloud_backup', error, status='error', service='sync')
             errors.append('云盘备份复制失败，本机备份仍保留，下一次扫描会重试。')
     if root:
         try:
@@ -146,14 +150,16 @@ def _tick(data_dir, wake_jobs, *, force_backup=False):
                 receipt_status=lambda identifier: receipt_status(db_path, identifier))
             current['inbox'] = result
             wake_jobs()
-        except Exception:
+        except Exception as error:
+            diagnostics.exception(data_dir, 'inbox_scan', error, status='error', service='sync')
             errors.append('收件箱扫描未完成，原文件仍保留，请稍后重试。')
         if cloud.get('sync_pdf') and current.get('pdf_fingerprint') != fingerprint + str(root):
             try:
                 from care_pdf import export_care_summaries
                 current['pdf'] = export_care_summaries(db_path, root / '复诊汇总')
                 current['pdf_fingerprint'] = fingerprint + str(root)
-            except Exception:
+            except Exception as error:
+                diagnostics.exception(data_dir, 'care_pdf', error, status='error', service='sync')
                 errors.append('复诊汇总 PDF 导出失败，下一次扫描会重试。')
     current['errors'] = errors
     backup.write_json(data_dir / 'sync-state.json', current)
@@ -170,15 +176,18 @@ def start(data_dir, wake_jobs=lambda: None):
             return
         wake = Event()
         def serve():
+            diagnostics.event(directory, 'background_service', status='started', service='sync')
             try:
                 while (directory / 'family.sqlite3').is_file():
                     try:
                         tick(directory, wake_jobs)
-                    except Exception:
-                        pass  # Per-operation errors are persisted; next minute retries transient startup races.
+                    except Exception as error:
+                        diagnostics.exception(directory, 'background_service', error, status='error', service='sync')
+                        # Per-operation errors are persisted; next minute retries startup races.
                     wake.wait(60)
                     wake.clear()
             finally:
+                diagnostics.event(directory, 'background_service', status='stopped', service='sync')
                 with _registry_lock:
                     _registry.pop(str(directory), None)
         thread = Thread(target=serve, daemon=True, name='family-cloud-sync')

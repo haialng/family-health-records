@@ -9,6 +9,8 @@ import sqlite3
 from threading import Event, Lock, Thread
 import time
 
+import diagnostics
+
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS background_jobs (
@@ -118,6 +120,7 @@ def _run_once_unlocked(path, handler):
             if owns(db, job):
                 complete(db, job)
     except Exception as error:
+        diagnostics.exception(Path(path).parent, 'background_job', error, status='error', service='jobs')
         message = str(error) if isinstance(error, ValueError) else "处理暂未完成，请重试。"
         message = message[:180]
         with closing(connect(path)) as db, db:
@@ -143,16 +146,19 @@ def start(path, handler):
         wake = Event()
 
         def serve():
+            diagnostics.event(Path(path).parent, 'background_service', status='started', service='jobs')
             try:
                 while Path(path).exists():
                     try:
                         worked = run_once(path, handler)
-                    except sqlite3.Error:
+                    except sqlite3.Error as error:
+                        diagnostics.exception(Path(path).parent, 'background_service', error, status='error', service='jobs')
                         worked = False
                     if not worked:
                         wake.wait(2)
                         wake.clear()
             finally:
+                diagnostics.event(Path(path).parent, 'background_service', status='stopped', service='jobs')
                 with _registry_lock:
                     _registry.pop(path, None)
 

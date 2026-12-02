@@ -15,7 +15,7 @@ import tempfile
 from threading import Lock
 from time import monotonic
 from . import cli_discovery, codebuddy
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener, getproxies
 
@@ -103,21 +103,73 @@ def _find_cli(provider):
     return codebuddy.find(_CONFIG.get()) if provider == "codebuddy" else cli_discovery.find(provider)
 
 
+def _agy_customization_details():
+    # Metadata only: never open hooks, plugins or credentials.
+    home = Path.home()
+    entries = []
+    paths = (("Hook", ".gemini/config/hooks.json"), ("MCP", ".gemini/config/mcp_config.json"),
+             ("Hook", ".agents/hooks.json"), ("Hook", ".agent/hooks.json"),
+             ("MCP", ".agents/mcp_config.json"), ("MCP", ".agent/mcp_config.json"))
+    for category, relative in paths:
+        if (home / relative).exists():
+            entries.append(f"{category}：~/{relative}")
+    for relative in (".gemini/config/plugins", ".gemini/antigravity-cli/plugins", ".agents/plugins", ".agent/plugins"):
+        path = home / relative
+        if path.is_dir() and next(path.iterdir(), None) is not None:
+            entries.append(f"插件：~/{relative}")
+    return entries
+
+
 def _agy_customizations_present():
-    # CLI flags cannot turn off every user hook/plugin source. Do not load them.
-    # Check metadata only; never inspect the user's hook contents or credentials.
     if any(os.environ.get(name) for name in ("ANTIGRAVITY_GEMINI_DIR", "ANTIGRAVITY_APP_DATA_DIR", "ANTIGRAVITY_CONFIG_REL_DIR")):
         return True
-    home = Path.home()
-    hook_paths = (".gemini/config/hooks.json", ".gemini/config/mcp_config.json",
-                  ".agents/hooks.json", ".agent/hooks.json", ".agents/mcp_config.json", ".agent/mcp_config.json")
-    plugin_paths = (".gemini/config/plugins", ".gemini/antigravity-cli/plugins", ".agents/plugins", ".agent/plugins")
     try:
-        if any((home / rel).exists() for rel in hook_paths):
-            return True
-        return any((home / rel).is_dir() and next((home / rel).iterdir(), None) is not None for rel in plugin_paths)
+        return bool(_agy_customization_details())
     except OSError:
         return True
+
+
+def _diagnostic_directory(config):
+    value = config.get("codebuddy_profile", "")
+    path = Path(value)
+    return path.parent.parent if value and path.is_absolute() and path.name == 'codebuddy-profile' and path.parent.name == 'ai' else None
+
+
+def _diagnostic_event(config, name, status, started, error=None):
+    directory = _diagnostic_directory(config)
+    if directory is None:
+        return
+    # Only fixed categories, a fixed provider identifier and duration leave this module.
+    import diagnostics
+    fields = dict(service=config.get('provider') if config.get('provider') in LABELS else 'ai',
+                  status=status, category=status, duration_ms=round((monotonic()-started)*1000))
+    try:
+        if error is None:
+            diagnostics.event(directory, name, **fields)
+        else:
+            diagnostics.exception(directory, name, error, **fields)
+    except (OSError, ValueError):
+        # An unwritable log must not interrupt preserving the original document.
+        pass
+
+
+def _diagnostic_status(message):
+    if message == '连接成功，虚构文字已返回有效结构。':
+        return 'success'
+    if message in {'客户端尚未登录或登录失效。', 'API 认证失败。', '请先将 API 密钥保存到钥匙串。'}:
+        return 'auth_required'
+    if '超时' in message:
+        return 'timeout'
+    if message == '客户端额度或服务容量不足。':
+        return 'quota'
+    if message == 'AI 整理已关闭。':
+        return 'disabled'
+    if message in {'尚未同意发送过滤后的文字。', '专用目录包含自定义配置或无法安全核验，已阻止运行。',
+                   '检测到 Antigravity 全局 Hook、插件或 MCP 配置；无法保证隔离，已阻止运行。'}:
+        return 'blocked'
+    if message in {'未取得有效结构化结果。', '客户端返回的 JSON 未通过格式核对。', '客户端未返回有效的 JSON 结果。'}:
+        return 'format_error'
+    return 'error'
 
 
 def detect(config=None):
@@ -140,24 +192,30 @@ def _detect_clients(config=None):
             if not path:
                 installed = cli_discovery.candidates(provider)
                 item.update(available=False, state="disabled" if installed else "not_installed",
-                            status="被隔离策略禁用" if installed else "未安装",
+                            status="需要检查安装" if installed else "未安装",
                             reason="已找到客户端，但无法安全启动或运行环境不完整。" if installed else "没有找到可运行的命令行客户端。",
                             next_step="检查客户端版本及 Node.js 安装后重新检测。" if installed else "安装带命令行的客户端，再回到这里重新检测。")
             elif provider == "antigravity" and _agy_customizations_present():
-                item.update(available=False, state="disabled", status="被隔离策略禁用",
-                            reason="检测到全局 Hook、插件或 MCP 配置；无法保证隔离，已禁用。",
-                            next_step="选择其他 AI，或先关闭 AI；保留原有客户端配置。")
+                try:
+                    details = _agy_customization_details()
+                except OSError:
+                    details = []
+                item.update(available=False, state="disabled", status="为保护隐私已停用" if details else "需要检查安装",
+                            reason=("发现 " + "；".join(details) + "。" if details else
+                                    "Hook、插件或 MCP 的配置位置无法完整检查，或使用了自定义目录。"),
+                            next_step="选择其他 AI，或使用没有这些配置的独立环境；原客户端配置会保留。" if details else
+                                      "请检查客户端配置目录及读取权限，再重新检测。")
             else:
                 logged_in, reason = cli_discovery.login_state(provider, path)
                 if logged_in is None:
                     if cli_discovery.recently_connected(provider, path):
                         item.update(reason="本次应用会话在最近 5 分钟内已通过虚构报告连接测试。")
                     else:
-                        item.update(available=False, state="disabled", status="被隔离策略禁用",
-                                    reason="无法安全确认登录状态，按检测策略暂不启用：" + reason,
-                                    next_step="升级客户端后重新检测，或先测试虚构报告；测试成功后可保存选择。")
+                        item.update(available=False, state="disabled", status="待测试连接",
+                                    reason="客户端已找到，登录状态还没确认：" + reason,
+                                    next_step="点击测试连接，用内置虚构报告检查；测试成功后可保存选择。")
                 elif not logged_in:
-                    item.update(available=False, state="not_logged_in", status="已安装但未登录",
+                    item.update(available=False, state="not_logged_in", status="还没登录",
                                 reason=reason,
                                 next_step=("在 Codex App 里登录同一个账号，或在终端运行 codex login，再重新检测。" if provider == "codex" else
                                            "在终端打开客户端，按提示登录；旧版无法确认状态时先用虚构报告测试连接。"))
@@ -239,6 +297,14 @@ def _client_failure_message(output):
 
 
 def _decode(raw):
+    try:
+        return _decode_object(raw)
+    except (ValueError, TypeError, SyntaxError, RecursionError):
+        _STATUS.set("客户端未返回有效的 JSON 结果。")
+        return {}
+
+
+def _decode_object(raw):
     value = parse_object(raw)
     if not isinstance(value, dict):
         return {}
@@ -454,9 +520,11 @@ def _api_request(data, schema, instructions, timeout, config):
             if process.returncode or len(stdout) > MAX_RESPONSE:
                 return {}
             envelope = json.loads(stdout)
-            if envelope.get("status") in {"missing_key", "missing_model", "unauthorized", "service_error", "invalid"}:
+            if envelope.get("status") in {"missing_key", "missing_model", "unauthorized", "quota", "timeout", "service_error", "invalid"}:
                 messages = {"missing_key": "请先将 API 密钥保存到钥匙串。", "missing_model": "请填写已安装或可用的模型名称。",
-                            "unauthorized": "API 认证失败。", "service_error": "API 服务未成功响应。", "invalid": "未取得有效结构化结果。"}
+                            "unauthorized": "API 认证失败。", "quota": "客户端额度或服务容量不足。",
+                            "timeout": "整理超时；原件仍可继续归档。",
+                            "service_error": "API 服务未成功响应。", "invalid": "未取得有效结构化结果。"}
                 _STATUS.set(messages[envelope["status"]])
             return envelope.get("draft", {})
 
@@ -464,6 +532,9 @@ def _api_request(data, schema, instructions, timeout, config):
 def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
     """Return a dict or {}; shared deadline includes lock waiting and provider work."""
     acquired = False
+    diagnostic_started = monotonic()
+    diagnostic_config = _CONFIG.get()
+    diagnostic_error = None
     _STATUS.set("未取得有效结构化结果。")
     _LAST_CLI.set(None)
     _CODEBUDDY_EVIDENCE.set({})
@@ -504,14 +575,26 @@ def structured(data, schema, instructions, timeout=DEFAULT_TIMEOUT):
             codebuddy.remember(config, _LAST_CLI.get(), "invalid_output", _CODEBUDDY_EVIDENCE.get())
         return {}
     except HTTPError as exc:
-        _STATUS.set("API 认证失败。" if exc.code in {401, 403} else "API 服务未成功响应。")
+        _STATUS.set("API 认证失败。" if exc.code in {401, 403} else
+                    "客户端额度或服务容量不足。" if exc.code == 429 else "API 服务未成功响应。")
         return {}
-    except Exception:
+    except (TimeoutError, subprocess.TimeoutExpired):
+        _STATUS.set("整理超时；原件仍可继续归档。")
+        return {}
+    except URLError as exc:
+        _STATUS.set("整理超时；原件仍可继续归档。" if isinstance(exc.reason, TimeoutError) else "API 服务未成功响应。")
+        return {}
+    except json.JSONDecodeError:
+        _STATUS.set("未取得有效结构化结果。")
+        return {}
+    except Exception as exc:
         # Malformed/unavailable clients must never interrupt storing originals.
+        diagnostic_error = exc
         return {}
     finally:
         if acquired:
             EXTRACTION_LOCK.release()
+        _diagnostic_event(diagnostic_config, "ai_call", "error" if diagnostic_error else _diagnostic_status(_STATUS.get()), diagnostic_started, diagnostic_error)
 
 
 def extract(text, kind, timeout=DEFAULT_TIMEOUT, patient_hint=""):
@@ -546,7 +629,8 @@ def test_connection(config, timeout=DEFAULT_TIMEOUT):
                 codebuddy.remember(config, _LAST_CLI.get(), buddy_state, evidence)
             else:
                 cli_discovery.remember_connection(config.get("provider"), _LAST_CLI.get(), ok)
-            return {"ok": ok, "provider": config.get("provider", "off"), "state": state,
+            category = "success" if ok else "format_error" if draft else _diagnostic_status(message)
+            return {"ok": ok, "provider": config.get("provider", "off"), "state": state, "category": category,
                     "message": "连接成功，虚构报告测试通过。" if ok else ("返回内容未通过虚构报告原文核对。" if draft else _STATUS.get())}
     except Exception:
-        return {"ok": False, "provider": "off", "message": "配置无效，未完成连接测试。"}
+        return {"ok": False, "provider": "off", "category": "error", "message": "配置无效，未完成连接测试。"}

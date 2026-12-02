@@ -11,6 +11,8 @@ import subprocess
 import sys
 import time
 
+import diagnostics
+
 ROOT = Path(__file__).resolve().parent
 
 def brand():
@@ -52,6 +54,18 @@ def _save_login_choice(data_dir, enabled):
 
 
 def set_login(enabled, data_dir=None, app_path=None):
+    directory = data_path(data_dir)
+    diagnostics.event(directory, 'startup', status='starting' if enabled else 'stopping', service='startup')
+    try:
+        result = _set_login(enabled, data_dir, app_path)
+    except Exception as error:
+        diagnostics.exception(directory, 'startup', error, status='error', service='startup')
+        raise
+    diagnostics.event(directory, 'startup', status='enabled' if enabled else 'disabled', service='startup')
+    return result
+
+
+def _set_login(enabled, data_dir=None, app_path=None):
     path=login_file()
     if path.is_symlink(): raise ValueError('登录项位置是符号链接，已拒绝修改。')
     if path.exists():
@@ -134,6 +148,7 @@ def main():
     if args.command.startswith('login-'):
         print(json.dumps({'enabled': login_enabled(directory) if args.command=='login-status' else set_login(args.command=='login-on',directory)},ensure_ascii=False)); return
     os.umask(0o077)
+    diagnostics.configure(directory)
     directory.mkdir(parents=True,exist_ok=True)
     lock=(directory/'desktop-runtime.lock').open('a+')
     try: fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -159,6 +174,8 @@ def main():
             if (directory/'.upgrade-state.json').exists(): raise
         import lan_access
         port=int(os.environ.get('FAMILY_HEALTH_PORT','8787'))
+        diagnostics.event(directory, 'application', status='starting', service='local', port=port,
+                          version=current_version, build=brand().get('build', current_version), mode='app')
         def ready():
             try:
                 if os.environ.get('FAMILY_HEALTH_INSTALLING')!='1':
@@ -167,9 +184,11 @@ def main():
             except (NameError, ImportError):
                 pass
             item={'pid':os.getpid(),'url':f'http://127.0.0.1:{port}', 'app_path':str(app_path()), 'launcher_pid':int(os.environ.get('FAMILY_HEALTH_LAUNCHER_PID','0'))}
+            diagnostics.event(directory, 'application', status='started', service='local', port=port)
             temporary=state.with_suffix('.json.tmp'); temporary.write_text(json.dumps(item)); temporary.replace(state)
         lan_access.serve_desktop(directory,port,ready_callback=ready)
-    except Exception:
+    except Exception as error:
+        diagnostics.exception(directory, 'application', error, status='error', service='local')
         try:
             if app_upgrade._state(directory).get('status') in {'pending','migrated'}:
                 app_upgrade.rollback(directory)
@@ -177,6 +196,7 @@ def main():
             pass
         raise
     finally:
+        diagnostics.event(directory, 'application', status='stopped', service='local')
         state.unlink(missing_ok=True)
         lock.close()
 

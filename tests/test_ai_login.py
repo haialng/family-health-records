@@ -13,7 +13,8 @@ import app as health
 def test_login_launcher_quotes_paths_and_excludes_secret_environment(tmp_path):
     profile = tmp_path / "a 'quoted' $HOME `id`"; profile.mkdir()
     prepared = {'argv': ['/tmp/fake cli'], 'cwd': str(profile),
-                'env': {'HOME': str(profile), 'CODEBUDDY_CONFIG_DIR': str(profile), 'PATH': '/usr/bin:/bin'}}
+                'env': {'HOME': str(profile), 'CODEBUDDY_CONFIG_DIR': str(profile), 'PATH': '/usr/bin:/bin', 'CODEBUDDY_DISABLE_PLUGIN_INSTALLS': '1',
+                        'CODEBUDDY_SKIP_BUILTIN_MARKETPLACE': '1'}}
     with patch.object(ai_login.subprocess, 'run', return_value=subprocess.CompletedProcess([],0)) as opened:
         filename = ai_login.open_terminal(prepared, tmp_path / 'launchers')
     script = Path(filename).read_text()
@@ -21,6 +22,9 @@ def test_login_launcher_quotes_paths_and_excludes_secret_environment(tmp_path):
     assert oct(Path(filename).stat().st_mode & 0o777) == '0o700'
     assert opened.call_args.args[0] == ['/usr/bin/open','-a','Terminal',filename]
     assert 'CODEBUDDY_API_KEY=' not in script
+    assert 'CODEBUDDY_DISABLE_PLUGIN_INSTALLS=1' in script
+    assert 'CODEBUDDY_SKIP_BUILTIN_MARKETPLACE=1' in script
+    assert '终端里看到登录成功才算完成' in script
     with patch.object(ai_login.subprocess, 'run') as opened:
         try:
             ai_login.open_terminal({**prepared,'env':{**prepared['env'],'CODEBUDDY_API_KEY':'fictional-not-a-key'}},tmp_path/'launchers')

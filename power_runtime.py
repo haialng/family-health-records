@@ -10,6 +10,8 @@ import subprocess
 import threading
 import weakref
 
+import diagnostics
+
 CAFFEINATE = '/usr/bin/caffeinate'
 _managers = weakref.WeakSet()
 _registry_lock = threading.Lock()
@@ -142,6 +144,8 @@ class Manager:
 
     def _release(self):
         child, self._child = self._child, None
+        if child is not None:
+            diagnostics.event(self.directory, 'power_assertion', status='stopped', service='power')
         try:
             if child is not None:
                 if child.poll() is None:
@@ -192,21 +196,25 @@ class Manager:
             temporary.write_text(json.dumps({'pid': self._child.pid, 'owner_pid': os.getpid(), 'role': self.role}))
             temporary.chmod(0o600)
             temporary.replace(self._base / 'state.json')
+            diagnostics.event(self.directory, 'power_assertion', status='started', service='power')
         except BaseException:
             self._release()
             raise
 
     def _run(self):
+        diagnostics.event(self.directory, 'background_service', status='started', service='power')
         try:
             while not self._stop.is_set():
                 self._wake.clear()
                 try:
                     self._tick()
-                except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError):
+                except (OSError, ValueError, sqlite3.Error, subprocess.SubprocessError) as error:
+                    diagnostics.exception(self.directory, 'power_assertion', error, status='error', service='power')
                     self._release()
                 self._wake.wait(.5)
         finally:
             self._release()
+            diagnostics.event(self.directory, 'background_service', status='stopped', service='power')
 
     def __enter__(self):
         return self.start()

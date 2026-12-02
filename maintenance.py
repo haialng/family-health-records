@@ -16,6 +16,7 @@ from datetime import datetime
 # Preserve maintenance's historical import API while removing the dependency of
 # backups on the watchdog, remote configuration, or tunnel services.
 from backup import *  # noqa: F403
+import diagnostics
 
 PUBLIC_MARKER = "授权这台设备"
 
@@ -116,6 +117,17 @@ def watchdog(state, stamp=None, probe=http_probe, managed=managed_service, resta
 
 
 def run_maintenance(data_dir=DATA):
+    diagnostics.event(data_dir, 'maintenance', status='started', service='maintenance')
+    try:
+        result = _run_maintenance(data_dir)
+    except Exception as error:
+        diagnostics.exception(data_dir, 'maintenance', error, status='error', service='maintenance')
+        raise
+    diagnostics.event(data_dir, 'maintenance', status='success', service='maintenance')
+    return result
+
+
+def _run_maintenance(data_dir=DATA):
     directory = data_dir / "remote-maintenance"
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (directory / "run.lock").open("a+") as lock:
@@ -129,6 +141,7 @@ def run_maintenance(data_dir=DATA):
         try:
             watchdog(state, config=remote_config(data_dir))
         except Exception as error:
+            diagnostics.exception(data_dir, 'remote_watchdog', error, status='error', service='maintenance')
             state["watchdog"] = {"status": "check_failed", "error": type(error).__name__,
                                   "checked_at": int(time.time())}
         day = datetime.now(SHANGHAI).date().isoformat()
@@ -139,6 +152,7 @@ def run_maintenance(data_dir=DATA):
                 state["backup"]["checked_at"] = int(time.time())
                 state.pop("backup_error", None)
             except Exception as error:
+                diagnostics.exception(data_dir, 'backup', error, status='error', service='backup')
                 state["backup_error"] = {"error": type(error).__name__, "checked_at": int(time.time()),
                                          "message": str(error) if isinstance(error, (RuntimeError, ValueError, FileNotFoundError))
                                          else "备份未完成，请在本机运行验证。"}

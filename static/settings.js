@@ -11,3 +11,14 @@ if (aiSelector) {
     if (deleteKey) deleteKey.checked = false;
   });
 }
+
+// The preview stays usable as an open dialog if scripts are disabled.
+const diagnosticsDialog = document.getElementById("diagnostics-dialog");
+if (diagnosticsDialog && typeof diagnosticsDialog.showModal === "function") {
+  diagnosticsDialog.removeAttribute("open");
+  diagnosticsDialog.showModal();
+  diagnosticsDialog.addEventListener("cancel", event => {
+    event.preventDefault();
+    window.location.href = "/settings-center";
+  });
+}

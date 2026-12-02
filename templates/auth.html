@@ -6,7 +6,7 @@
   <div class="brand"><span class="brand-icon">{{ icon('heart') }}</span>{{ app_brand.app_name }}</div>
   <h1>{{ '首次设置：建立管理员' if setup else '欢迎回来' }}</h1>
   <p class="muted">{{ '先创建家庭管理员账号。登录后可以给家人建档、开通账号。' if setup else '使用家人为您开通的账号登录。' }}</p>
-  {% if error %}<div class="alert error" role="alert">{{ error }}</div>{% endif %}
+  {% if error %}<div class="alert error" role="alert">{{ error }}{% if setup %}<p><a href="{{ url_for('diagnostics_preview') }}">导出诊断日志</a>（先完成管理员创建，再导出）</p>{% endif %}</div>{% endif %}
   {% if setup %}<p><a class="button secondary" href="{{ tutorial_url('desktop.gatekeeper') }}" target="_blank" rel="noopener">首次打开被系统拦截 · 查看教程</a></p><p><a class="text-link" href="{{ url_for('cloud_restore') }}">我在别的 Mac 上用过，从备份恢复</a></p>{% endif %}
   <form method="post" class="stack">
     <input type="hidden" name="csrf" value="{{ csrf }}">

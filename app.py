@@ -6,9 +6,11 @@ import json
 import os
 import re
 import secrets
+import signal
 import sqlite3
 import subprocess
 import tempfile
+import time as monotonic_time
 import unicodedata
 from contextlib import closing
 from datetime import date, datetime, time, timedelta, timezone
@@ -31,6 +33,7 @@ import background_jobs as jobs
 import batch_grouping
 import ai_providers
 import backup
+import diagnostics
 import cloud_routes
 import cloud_sync
 import sync_runtime
@@ -638,16 +641,24 @@ def process_upload_job(path, job):
             corners = json.loads(file["corners"]) if file["corners"] else None
             pdf = is_pdf(raw, file["filename"])
             available = MAX_BATCH_PHOTOS - len(processed) - (len(files) - index - 1)
-            sequence = (render_pdf_pages(raw, file["filename"], available) if pdf
-                        else (process_photo(raw, file["filename"], corners),))
-            for photo in sequence:
-                original = photo.pop("original", None)
-                if pdf:
-                    pdf_files[photo["pdf_sha"]] = (position, file["filename"])
-                page_position = len(processed)
-                scans.execute("INSERT INTO media VALUES (?,?,?,?)",
-                              (page_position, photo.pop("preview"), photo.pop("thumbnail", None), original if pdf else None))
-                processed.append(dict(photo, position=page_position, file_position=position))
+            ocr_started = monotonic_time.monotonic()
+            try:
+                sequence = (render_pdf_pages(raw, file["filename"], available) if pdf
+                            else (process_photo(raw, file["filename"], corners),))
+                for photo in sequence:
+                    original = photo.pop("original", None)
+                    if pdf:
+                        pdf_files[photo["pdf_sha"]] = (position, file["filename"])
+                    page_position = len(processed)
+                    scans.execute("INSERT INTO media VALUES (?,?,?,?)",
+                                  (page_position, photo.pop("preview"), photo.pop("thumbnail", None), original if pdf else None))
+                    processed.append(dict(photo, position=page_position, file_position=position))
+            except Exception as error:
+                diagnostics.exception(Path(path).parent, 'ocr', error, status='error',
+                                      duration_ms=int((monotonic_time.monotonic() - ocr_started) * 1000))
+                raise
+            diagnostics.event(Path(path).parent, 'ocr', status='success',
+                              duration_ms=int((monotonic_time.monotonic() - ocr_started) * 1000))
             with db:
                 if not jobs.owns(db, job):
                     return
@@ -788,10 +799,22 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
     if family_remote and not secure:
         raise ValueError("家庭远程入口需要 HTTPS。")
     cloud_sync.assert_local_data_dir(data_dir)
-    path = initialize(Path(data_dir))
+    diagnostics.configure(data_dir)
+    diagnostics.event(data_dir, 'migration', status='started', service='database')
+    try:
+        path = initialize(Path(data_dir))
+    except Exception as error:
+        diagnostics.exception(data_dir, 'migration', error, status='error', service='database')
+        raise
+    diagnostics.event(data_dir, 'migration', status='success', service='database')
     with closing(open_db(path)) as db:
         secret = db.execute("SELECT value FROM settings WHERE key = 'session_secret'").fetchone()[0]
     app = Flask(__name__)
+    # Flask normally writes exception messages and source lines to stderr. Those
+    # may contain patient input; keep only the diagnostic module's safe frames.
+    def safe_log_exception(exc_info):
+        diagnostics.exception(path.parent, 'flask_exception', exc_info[1], status='error', service='http')
+    app.log_exception = safe_log_exception
     app.config.update(
         DB_PATH=path, SECRET_KEY=secret, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SECURE=secure,
         SESSION_COOKIE_SAMESITE="Lax", PERMANENT_SESSION_LIFETIME=timedelta(days=7),
@@ -874,7 +897,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
             "SELECT 1 FROM accounts LIMIT 1"
         ).fetchone():
             return redirect(url_for("setup"), code=303)
-        if g.user and g.user["admin"] and request.endpoint not in {"static", "setup", "setup_step", "login", "logout", "settings", "cloud_restore", "backup_key", "sync_settings", "backup_now", "backup_disable", "outside_settings", "outside_qr", "power_settings", "settings_center", "setup_complete", "tutorial_page", "tutorial_image", "tutorial_index", "tutorial_reference"}:
+        if g.user and g.user["admin"] and request.endpoint not in {"static", "setup", "setup_step", "login", "logout", "settings", "cloud_restore", "backup_key", "sync_settings", "backup_now", "backup_disable", "outside_settings", "outside_qr", "power_settings", "settings_center", "setup_complete", "diagnostics_preview", "diagnostics_export", "tutorial_page", "tutorial_image", "tutorial_index", "tutorial_reference"}:
             pending = database().execute("SELECT value FROM settings WHERE key='setup_step'").fetchone()
             if pending and pending[0] != "done":
                 if not local_setup_request():
@@ -924,7 +947,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
     @app.context_processor
     def shared():
         context = {"types": UPLOAD_TYPES, "csrf": session.get("csrf", ""), "this_year": now().year,
-                   "ui_version": "20261201-042", "lan_http": getattr(g, "lan_request", False), "ai_enabled": load_ai_config(database()).get("provider", "off") != "off"}
+                   "ui_version": "20261202-042", "lan_http": getattr(g, "lan_request", False), "ai_enabled": load_ai_config(database()).get("provider", "off") != "off"}
         if not g.user:
             return context
         navigation_people = members()
@@ -1048,11 +1071,46 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
             db.execute("INSERT OR REPLACE INTO settings VALUES ('ai_config',?)", (json.dumps({key: value for key, value in config.items() if key != 'supplement'}),))
         ai_providers.configure(config)
 
+    def diagnostic_ai_category(result):
+        category = result.get('category')
+        if category in {'success', 'auth_required', 'timeout', 'quota', 'format_error', 'error', 'disabled', 'blocked'}:
+            return category
+        state = result.get('state', result.get('status', result.get('category', '')))
+        if state in {'auth_required', 'unauthenticated', 'not_logged_in'}:
+            return 'not_logged_in'
+        if state in {'timeout', 'deadline'}:
+            return 'timeout'
+        if state in {'quota', 'quota_exceeded', 'rate_limit', 'rate_limited'}:
+            return 'quota'
+        if state in {'invalid_json', 'invalid_format', 'format_error'}:
+            return 'format_error'
+        return 'success' if result.get('ok', result.get('available', False)) else 'unavailable'
+
+    def diagnostic_ai_test(config):
+        started = monotonic_time.monotonic()
+        try:
+            result = ai_providers.test_connection(config)
+        except Exception as error:
+            diagnostics.exception(path.parent, 'ai_test', error, service='ai', status='error',
+                                  duration_ms=int((monotonic_time.monotonic() - started) * 1000))
+            raise
+        diagnostics.event(path.parent, 'ai_test', service='ai',
+                          status='success' if result.get('ok') else 'error',
+                          category=diagnostic_ai_category(result),
+                          duration_ms=int((monotonic_time.monotonic() - started) * 1000))
+        return result
+
     def ai_page_context(db, *, initial=False, override=None):
         config = dict(override) if override is not None else load_ai_config(db)
         config['codebuddy_profile'] = str(path.parent / 'ai' / 'codebuddy-profile')
         config.setdefault('codebuddy_site', 'cn')
+        detection_started = monotonic_time.monotonic()
         detected = ai_providers.detect(config)
+        selected = next((item for item in detected if item['id'] == config.get('provider')), {})
+        diagnostics.event(path.parent, 'ai_detection', service='ai',
+                          status='success' if selected.get('available') else 'unavailable',
+                          category=diagnostic_ai_category(selected),
+                          duration_ms=int((monotonic_time.monotonic() - detection_started) * 1000))
         if initial and override is None and not db.execute("SELECT 1 FROM settings WHERE key='ai_config'").fetchone():
             first = next((item["id"] for item in detected if item["id"] in {"codex", "antigravity", "codebuddy", "claude"}
                           and item["available"]), "off")
@@ -1078,7 +1136,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
         prepared = codebuddy.prepare_login(config)
         codebuddy.invalidate(config)
         ai_login.open_terminal(prepared, path.parent / 'ai' / 'login-launchers')
-        flash('已打开终端。请您输入 /login 并完成浏览器登录；回来选择 WorkBuddy 和与登录时相同的站点，再测试连接。', 'success')
+        flash('已打开终端。先退出 WorkBuddy 桌面版；终端问是否信任文件夹时选第 1 项，再输入 /login。浏览器登录后，终端里也要看到登录成功，再回到这里选择相同站点测试连接。作者实测尚未跑通，建议优先使用 Codex。', 'success')
 
     @app.route("/setup/<step>", methods=["GET", "POST"])
     @admin_required
@@ -1125,7 +1183,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                     if request.form.get("action") == "test":
                         if request.form.get("api_key", "").strip():
                             raise ValueError("请先保存 API 密钥到钥匙串，再到设置页测试连接。")
-                        test_result = ai_providers.test_connection(config)
+                        test_result = diagnostic_ai_test(config)
                         return render_template("setup_wizard.html", step=step, error=error, test_result=test_result,
                                                **ai_page_context(db, initial=True, override=config))
                     save_ai_config(db, config)
@@ -1256,7 +1314,7 @@ def create_app(data_dir=DEFAULT_DATA, secure=False, family_remote=False, run_bac
                     if action == "test":
                         if request.form.get("api_key", "").strip():
                             raise ValueError("请先保存 API 密钥到钥匙串，再测试连接。")
-                        test_result = ai_providers.test_connection(config)
+                        test_result = diagnostic_ai_test(config)
                     elif action == "save":
                         save_ai_config(db, config)
                         flash("AI 设置已保存。", "success")
@@ -2423,13 +2481,26 @@ def main():
     if not OCR.is_file():
         parser.error("找不到识别程序，请先执行 ./start.command 完成编译。")
     app = create_app(args.data_dir, secure=args.https_proxy, family_remote=args.family_remote)
+    from desktop_runtime import brand
+    identity = brand()
+    diagnostics.event(args.data_dir, 'application', status='started', service='local', port=args.port,
+                      version=identity['version'], build=identity.get('build', identity['version']), mode='source')
     print(f"家庭健康档案运行于 http://{args.host}:{args.port}", flush=True)
-    if args.host == "127.0.0.1" and not args.family_remote and not args.https_proxy:
-        lan_access.run_app(app, args.port)
-    else:
-        if args.host not in {"127.0.0.1", "::1"}:
-            parser.error("请使用默认本机监听，在设置页开启家庭局域网访问。")
-        serve(app, host=args.host, port=args.port, threads=8, max_request_body_size=2 * 1024 * 1024 * 1024)
+    def stop_server(_signum, _frame):
+        raise SystemExit(0)
+    signal.signal(signal.SIGTERM, stop_server)
+    try:
+        if args.host == "127.0.0.1" and not args.family_remote and not args.https_proxy:
+            lan_access.run_app(app, args.port)
+        else:
+            if args.host not in {"127.0.0.1", "::1"}:
+                parser.error("请使用默认本机监听，在设置页开启家庭局域网访问。")
+            serve(app, host=args.host, port=args.port, threads=8, max_request_body_size=2 * 1024 * 1024 * 1024)
+    except Exception as error:
+        diagnostics.exception(args.data_dir, 'application', error, status='error', service='local')
+        raise
+    finally:
+        diagnostics.event(args.data_dir, 'application', status='stopped', service='local', port=args.port)
 
 
 if __name__ == "__main__":

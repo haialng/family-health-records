@@ -9,6 +9,8 @@ import sqlite3
 import sys
 
 import backup
+import diagnostics
+from functools import wraps
 from cloud_sync import assert_local_data_dir
 
 STATE = '.upgrade-state.json'
@@ -26,6 +28,25 @@ def _state(data_dir):
     return state
 
 
+def logged_upgrade(action):
+    """Only operation/result metadata; backups and database contents stay private."""
+    def decorate(function):
+        @wraps(function)
+        def run(data_dir, *args, **kwargs):
+            data_dir = assert_local_data_dir(data_dir)
+            diagnostics.event(data_dir, 'upgrade_' + action, status='started', service='upgrade')
+            try:
+                result = function(data_dir, *args, **kwargs)
+            except Exception as error:
+                diagnostics.exception(data_dir, 'upgrade_' + action, error, status='error', service='upgrade')
+                raise
+            diagnostics.event(data_dir, 'upgrade_' + action, status='success', service='upgrade')
+            return result
+        return run
+    return decorate
+
+
+@logged_upgrade('prepare')
 def prepare(data_dir):
     data_dir = assert_local_data_dir(data_dir)
     if not (data_dir / 'family.sqlite3').is_file():
@@ -58,6 +79,7 @@ def prepare(data_dir):
         return {'status': 'pending', 'verified': True, 'backup': state['backup']}
 
 
+@logged_upgrade('rollback')
 def rollback(data_dir):
     data_dir = assert_local_data_dir(data_dir)
     with backup.data_access(data_dir, exclusive=True):
@@ -86,6 +108,7 @@ def rollback(data_dir):
         return {'status': 'rolled_back', 'verified': True}
 
 
+@logged_upgrade('migrate')
 def migrate(data_dir, initializer=None):
     data_dir = assert_local_data_dir(data_dir)
     state = _state(data_dir)
@@ -116,6 +139,7 @@ def migrate(data_dir, initializer=None):
         raise RuntimeError('数据库迁移失败，已恢复升级前数据，请启动旧版本。') from error
 
 
+@logged_upgrade('commit')
 def commit(data_dir):
     data_dir = assert_local_data_dir(data_dir)
     state = _state(data_dir)

@@ -16,6 +16,7 @@ import urllib.request
 from urllib.parse import urlsplit
 
 import ai_providers
+import diagnostics
 
 ROOT = Path(__file__).resolve().parent
 OWNER = 'family-health-remote-v1'
@@ -96,6 +97,17 @@ def _owned(item, directory):
 
 
 def set_agent(directory, enable):
+    diagnostics.event(directory, 'remote_autostart', status='starting' if enable else 'stopping', service='remote')
+    try:
+        result = _set_agent(directory, enable)
+    except Exception as error:
+        diagnostics.exception(directory, 'remote_autostart', error, status='error', service='remote')
+        raise
+    diagnostics.event(directory, 'remote_autostart', status='enabled' if enable else 'disabled', service='remote')
+    return result
+
+
+def _set_agent(directory, enable):
     directory = Path(directory).resolve()
     path = agent_file(directory)
     if path.is_symlink():
@@ -178,6 +190,7 @@ def status_message(directory):
 def permanent_error(directory, code):
     # 只保存固定错误码，不保存第三方异常、秘密或输入值。
     (remote_directory(directory) / 'error.json').write_text(json.dumps({'code': code}))
+    diagnostics.event(directory, 'remote_service', status='error', service='remote', category=code if code in STATUS_MESSAGES else 'unavailable')
 
 
 def wait_started(directory, port, timeout=8):
@@ -240,6 +253,18 @@ def disable(directory):
 
 
 def worker(directory):
+    diagnostics.configure(directory)
+    diagnostics.event(directory, 'background_service', status='starting', service='remote')
+    try:
+        return _worker(directory)
+    except Exception as error:
+        diagnostics.exception(directory, 'background_service', error, status='error', service='remote')
+        raise
+    finally:
+        diagnostics.event(directory, 'background_service', status='stopped', service='remote')
+
+
+def _worker(directory):
     from app import create_app, open_db
     from waitress.server import create_server
     directory = Path(directory).resolve()
@@ -283,6 +308,7 @@ def worker(directory):
         if not token:
             permanent_error(directory, 'missing_token')
             return
+        diagnostics.event(directory, 'background_service', status='started', service='remote', port=port)
         application = create_app(directory, secure=True, family_remote=True)
         application.config['REMOTE_PUBLIC_HOST'] = host
         def proxy(environ, start_response):
@@ -313,11 +339,13 @@ def worker(directory):
             command, environment = isolated_command(binary, directory, token)
             child = subprocess.Popen(command, env=environment, cwd=base, stdin=subprocess.DEVNULL,
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            diagnostics.event(directory, 'tunnel', status='started', service='tunnel', port=port)
             # 不保存cloudflared原始输出。状态日志只含固定消息和PID。
             state.write_text(json.dumps({'pid': os.getpid(), 'cloudflared_pid': child.pid, 'started_at': int(time.time())}))
             def watch():
                 child.wait()
                 if not stopping.is_set():
+                    diagnostics.event(directory, 'tunnel', status='error', service='tunnel', category='unexpected_exit')
                     unexpected_exit.set()
                     os.kill(os.getpid(), signal.SIGTERM)
             threading.Thread(target=watch, daemon=True).start()
@@ -334,6 +362,7 @@ def worker(directory):
                     child.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     child.kill(); child.wait()
+            diagnostics.event(directory, 'tunnel', status='stopped', service='tunnel')
             try:
                 state.unlink(missing_ok=True)
             except OSError:

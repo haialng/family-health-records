@@ -23,5 +23,6 @@
 {% endfor %}
 </div></section>
 {% endfor %}
+<section class="panel setup-panel" id="diagnostics"><h2>出问题了怎么办</h2><p>导出一个诊断包，发到 GitHub Issues，方便作者排查。先预览再生成，不会自动上传。</p><div class="actions"><a class="button primary" href="{{ url_for('diagnostics_preview') }}">导出诊断日志</a><a class="button secondary" href="{{ tutorial_url('diagnostics.export') }}" target="_blank" rel="noopener">查看教程</a></div></section>
 </div>
 {% endblock %}

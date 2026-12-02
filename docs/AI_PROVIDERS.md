@@ -8,7 +8,7 @@
 | Codex CLI | 本机客户端连接其已登录的 OpenAI 服务 | 假客户端参数、成功、超时、乱码、注入测试；临时数据实例中已实际点击测试，真实 CLI 返回虚构医院结构并显示连接成功 |
 | Claude Code CLI | 本机客户端连接其已登录的 Anthropic 服务 | 新增结构化适配；真实虚构资料评测结果以本轮执行报告为准 |
 | Antigravity CLI | 本机客户端连接其已登录的 Google 服务 | 本机帮助与官方参数已核对，假客户端测试；本机存在全局扩展配置时安全阻止，不声称真实模型成功 |
-| WorkBuddy / CodeBuddy CLI | 官方独立 `codebuddy` 客户端连接腾讯服务 | 独立 CLI 适配与假客户端验证；办公 App 的登录不复用，独立 CLI 真实账号登录和成功推理待验收 |
+| WorkBuddy / CodeBuddy CLI | 官方独立 `codebuddy` 客户端连接腾讯服务 | 已接入官方命令行并做假客户端验证；作者实测未跑通，登录后调用仍提示需要登录，标为「作者未完成实测」；推荐优先用 Codex |
 | DeepSeek API | 用户填写的 HTTPS 服务，预置 DeepSeek 官方入口 | 本地假 API 服务验证协议；真实账号未实测 |
 | Kimi API | 用户填写的 HTTPS 服务，预置 Moonshot 官方入口 | 本地假 API 服务验证协议；真实账号未实测 |
 | 自定义 API | 用户明确填写的 HTTPS 服务 | 本地假 API 服务验证协议；具体第三方未实测 |
@@ -119,14 +119,27 @@ API 请求的系统消息附带完整 JSON Schema，任务提示词包含虚构�
 
 Node.js 从 PATH、固定安装目录和常见 nvm/Volta/fnm 目录查找，优先原生解释器，逐个运行 `--version` 验证并在失败时回退，解析真实路径，将其目录加到子进程 PATH 前部，再补普通 CLI 目录。Codex 等按既有规则保留当前用户环境以复用登录，移除隐式环境文件入口及 Node.js 的隐式 preload 配置 `NODE_OPTIONS`/`NODE_PATH`；CodeBuddy 单独使用白名单环境和本应用专用 HOME/config，不继承普通客户端认证变量。不读取或修改 shell 配置。
 
-Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 存在，才执行它；旧 Claude 仅在安全参数齐全时进行 SDK `initialize` 控制握手，关闭工具、Hooks、MCP、会话保存及非必要流量，外部代理指向不可达回环地址，不发送 user 消息，也不读取/记录账户、组织或凭据值。只保留已知认证来源的布尔状态。AgY 没有已确认的无副作用认证状态命令时，按无法安全验证的检测策略暂归「被隔离策略禁用」，明确写出「尚未确认登录」原因，不宣称已证实未登录；允许虚构报告测试连接，成功后在当前应用进程内保留 5 分钟连接回执，可据此保存选择。CodeBuddy 使用后文单独的虚构病历验证规则。回执不落盘、不跨应用重启，也不能覆盖已明确未登录或全局扩展隔离禁用的状态。
+Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 存在，才执行它；旧 Claude 仅在安全参数齐全时进行 SDK `initialize` 控制握手，关闭工具、Hooks、MCP、会话保存及非必要流量，外部代理指向不可达回环地址，不发送 user 消息，也不读取/记录账户、组织或凭据值。只保留已知认证来源的布尔状态。AgY 没有已确认的无副作用认证状态命令时，显示「待测试连接」，明确写出「尚未确认登录」原因，不宣称已证实未登录；允许虚构报告测试连接，成功后在当前应用进程内保留 5 分钟连接回执，可据此保存选择。CodeBuddy 使用后文单独的虚构病历验证规则。回执不落盘、不跨应用重启，也不能覆盖已明确未登录或全局扩展隔离禁用的状态。
 
-四种 CLI 状态由明确文字和颜色共同呈现：`not_installed`、`not_logged_in`、`ready`、`disabled`。`disabled` 包含全局扩展隔离失败或无法安全启动的原因。存在登录信息只证明本地认证状态，不验证令牌有效期、网络、模型权限或额度；`test_connection` 才发固定虚构报告，返回 success/not_logged_in/timeout/quota_exceeded/failed。已安装但未登录仍可保存选择，实际调用不会绕过认证或隔离限制。
+CLI 卡片按实际原因显示状态，内部 state 值与对用户的提示分开：
+
+| 显示文字 | 适用情况 | 下一步 |
+| --- | --- | --- |
+| 未安装 | 没找到命令行客户端 | 按教程安装，再重新检测 |
+| 还没登录 | 客户端明确报告未登录，或尚未建立本应用的专用登录目录 | 本人完成登录，再测试连接 |
+| 待测试连接 | 已安装但还没通过虚构测试，或 Codex／Claude／Antigravity 无法安全确认登录 | 先用内置虚构报告测试，不将未知状态当成隐私停用 |
+| 需要检查安装 | 找到客户端却启动不了、缺少 Node.js，或版本不兼容 | 检查安装和版本，保留原有配置 |
+| 为保护隐私已停用 | 确实发现 Hook、插件、MCP 或 rules | 卡片写明类别与目录，按说明换干净的专用目录；不删除其他客户端配置 |
+| 已安装且可用 | 已得到对应的认证或虚构样本验证证据 | 保存后测试连接，实际调用仍受网络、权限与额度影响 |
+
+存在登录信息只证明本地认证状态，不验证令牌有效期、网络、模型权限或额度；`test_connection` 才发固定虚构报告，返回 success/not_logged_in/timeout/quota_exceeded/failed 等类别。已安装但未登录仍可保存选择，实际调用不会绕过认证或隔离限制。
 
 命令依据：[OpenAI 官方认证说明](https://learn.chatgpt.com/docs/auth?surface=cli)、[Claude CLI](https://code.claude.com/docs/en/cli-reference)、[Claude SDK 初始化结构](https://code.claude.com/docs/en/agent-sdk/typescript#sdkcontrolinitializeresponse)。本机旧版兼容结果与双 Codex 虚构病历实测保存在本轮执行记录中。
 
 
 ## WorkBuddy 独立 CLI
+
+已接入官方命令行，作者实测未跑通，当前标为「作者未完成实测」，推荐优先使用 Codex。2026-12-02 的专用环境中已看到浏览器登录成功并生成认证文件，但相同环境下的 CLI 调用仍返回需要登录，沙盒内外都未得到成功推理；原因尚未查清。认证文件存在不能当作认证有效或模型可用的证据。
 
 ### 接入与配置归属
 
@@ -134,7 +147,7 @@ Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 
 
 仅检测到办公 App 时，说明其登录不能直接给本应用使用，提示安装独立 CLI 并单独登录。本机 WorkBuddy 5.11.3 的 Bundle ID 为 `com.tencent.workbuddy.mac`；其内部入口 `Contents/Resources/app.asar.unpacked/cli/bin/codebuddy` 使用 App 私有授权链路，不能用于本适配器。不读取 App token、不复制凭据、不仿造 IPC；检测到 App 只证明 App 安装存在。
 
-应用在所属数据目录新建 `ai/codebuddy-profile/`，每次将 `HOME` 和 `CODEBUDDY_CONFIG_DIR` 同时指向它。设置页「登录 WorkBuddy 账号」仅打开 Terminal，在同一专用环境运行独立 CLI；用户自行在交互界面 `/login` 并完成浏览器认证。不会在默认 HOME 登录后复制登录信息。打开终端不等于已登录，登录完成也不等于模型已可用。登录动作不自动保存站点或切换 AI 提供方；返回后由用户重新选择 WorkBuddy 与同一站点，保存并测试，避免登录时顺带改变原有 AI 设置。
+应用在所属数据目录新建 `ai/codebuddy-profile/`，每次将 `HOME` 和 `CODEBUDDY_CONFIG_DIR` 同时指向它。设置页「登录 WorkBuddy 账号」仅打开 Terminal，在同一专用环境运行独立 CLI。先退出 WorkBuddy 桌面版；终端询问是否信任文件夹时选第 1 项，再在交互界面输入 `/login`，由本人完成浏览器认证。必须回到终端核对 CLI 自身显示登录成功，不能只看浏览器的成功页面。不会在默认 HOME 登录后复制登录信息。打开终端不等于已登录，登录完成也不等于模型已可用。登录动作不自动保存站点或切换 AI 提供方；返回后由用户重新选择 WorkBuddy 与同一站点，保存并测试，避免登录时顺带改变原有 AI 设置。
 
 支持由现有钥匙串接口提供官方 `CODEBUDDY_API_KEY`，只注入本次子进程 env，不出现在 argv、数据库或日志中。站点限定中国站与海外站：中国站注入 `CODEBUDDY_INTERNET_ENVIRONMENT=internal`，海外站不注入该变量，依据 [官方身份与访问管理](https://www.codebuddy.cn/docs/cli/iam)。站点与密钥必须对应，不保证办公 App 与 CLI/API 的积分、套餐或计费权益相同。
 
@@ -146,7 +159,7 @@ Codex 使用 `codex login status`。新 Claude 先从帮助确认 `auth status` 
 
 macOS 的模型打印调用另加系统文件访问沙箱，拒绝读取真实 HOME 与本应用数据目录，只放行专用登录目录、当前空工作目录和所需程序文件；禁止派生子进程（`process-fork`），阻止快速脱离进程组的后台程序。轮询只能回收已观察到的后代，不能保证抓住任意瞬时 double-fork，因此以系统禁止派生作为打印调用的保守约束。若实际 CLI 版本依赖额外子程序，则返回 `unsupported_isolation`，保留禁用状态，不解除限制重试；真实账号路线兼容性需按验收清单确认。人工登录没有病历输入，Terminal 登录流程与模型打印限制分开。
 
-每次使用新的空临时 cwd；输入资料、提示和 Schema 经 stdin；白名单环境只包含运行所需变量、专用 HOME/config 和显式选择的认证方式。设置 `CODEBUDDY_DISABLE_PARENT_MEMORY=1`、`CODEBUDDY_API_KEY_HELPER_DISABLED=1`、`CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE=1`，不继承 App 的 product、gateway、IPC、token 或普通 CLI 环境。运行参数必须包含：
+每次使用新的空临时 cwd；输入资料、提示和 Schema 经 stdin；白名单环境只包含运行所需变量、专用 HOME/config 和显式选择的认证方式。设置 `CODEBUDDY_DISABLE_PARENT_MEMORY=1`、`CODEBUDDY_API_KEY_HELPER_DISABLED=1`、`CODEBUDDY_DISABLE_CUSTOM_MODELS_FILE=1`；登录环境还保留 `CODEBUDDY_DISABLE_PLUGIN_INSTALLS=1` 和 `CODEBUDDY_SKIP_BUILTIN_MARKETPLACE=1`，避免登录时下载模型运行不允许的插件，不继承 App 的 product、gateway、IPC、token 或普通 CLI 环境。运行参数必须包含：
 
 ```text
 -p --output-format json
@@ -165,6 +178,6 @@ macOS 的模型打印调用另加系统文件访问沙箱，拒绝读取真实 H
 
 连接测试只使用内置虚构病历，必须同时核对退出码、stdout、stderr 和 JSON 封装。`Authentication required` 即使退出码为 0 也记为未登录，不能当成空成功结果；非 JSON/空输出、网络错误、额度/权限错误与超时分别处理，不凭普通 403 断言 token 过期。只有合法成功封装、业务 Schema 通过、虚构医院与「胃炎？待排」均保留原文，且隔离检查通过，才记录可用。可用回执仅在当前进程保留 5 分钟，按专用目录、CLI 路径、站点、钥匙串条目标识和模型区分；后续失败会清除可用状态，不跨应用重启保存。测试不会自动 `/login`，也不调用可能先登出的 ACP authenticate。
 
-单项证据须分开标注：JSON 封装、Schema、工具禁用、MCP、hooks 信任口径、会话持久化与工作目录限制，各自区分参数/静态核对、假 CLI 实际断言及真实 CLI 样本。假 CLI 成功不能充当真实账号模型成功或 OS 文件访问拒绝证明。本轮真实账号认证与成功推理尚未完成，后续按本期 `WorkBuddy真机验收.md` 验收。
+单项证据须分开标注：JSON 封装、Schema、工具禁用、MCP、hooks 信任口径、会话持久化与工作目录限制，各自区分参数/静态核对、假 CLI 实际断言及真实 CLI 样本。假 CLI 成功不能充当真实账号模型成功或 OS 文件访问拒绝证明。作者真实账号测试未跑通：浏览器登录成功后，CLI 仍返回需要登录，未得到成功推理。后续先查清认证恢复问题，再验收虚构样本；当前不宣称可用。
 
 开发核对来源为 [CLI 参数](https://www.codebuddy.cn/docs/cli/cli-reference)、[身份说明](https://www.codebuddy.cn/docs/cli/iam)、[快速入门](https://www.codebuddy.cn/docs/cli/quickstart)及本地 `WorkBuddy安装/登录接入研究.md` 的已安装公开代码证据；在线文档和实际版本不同步时，以已验证能力为准并保持错误时关闭。

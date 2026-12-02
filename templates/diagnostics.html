@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}导出诊断日志 · {{ app_brand.app_name }}{% endblock %}
+{% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='documentation.css', v=ui_version) }}">{% endblock %}
+{% block content %}
+<div class="documentation-settings"><header class="page-head"><h1>导出诊断日志</h1></header>
+{% if exported_name %}
+<section class="panel setup-panel" role="status"><h2>诊断包已保存到「下载」</h2><p><code class="diagnostics-filename">{{ exported_name }}</code></p><p>{{ '已在访达中选中这个文件。' if revealed else '可以打开访达，在「下载」里找到这个文件。' }}</p><p>到 GitHub Issues 新建问题，写清遇到什么、当时怎么操作的，再把这个 zip 拖进去。应用不会自动上传。</p><p>提交前可以打开 zip 再看一遍；问题页面通常公开，只附这个诊断包就够了。</p><a class="button primary" href="{{ issues_url }}" target="_blank" rel="noopener noreferrer">到 GitHub 新建问题</a></section>
+{% elif error %}<section class="panel setup-panel"><p class="alert error" role="alert">{{ error }}</p><a class="button secondary" href="{{ url_for('diagnostics_preview') }}">重新预览</a></section>
+{% else %}
+<dialog open class="panel setup-panel diagnostics-dialog" id="diagnostics-dialog" aria-labelledby="preview-title"><h2 id="preview-title">先看看包里有什么</h2>
+<p>应用会在这台 Mac 上生成 zip，保存到「下载」，再在访达中选中。确认前不会生成文件。</p>
+<ul><li>包含版本、macOS 和芯片、服务配置状态、AI 选择和最近错误类别。</li><li>包含最近 7 天的应用日志、远程服务日志末尾，以及配置的脱敏副本。只保留安全状态和耗时，无法确认安全的旧日志正文会省略；密钥只保留是否已设置。</li><li>不包含病历正文、OCR 文字、AI 输入输出、补充说明、姓名与联系方式、数据库、照片、PDF、备份或钥匙串。</li></ul>
+<p>生成过程不联网，也不会自动发给作者。只有这台 Mac 上的管理员可以导出。</p>
+<details><summary>展开查看 summary.txt</summary><pre class="diagnostics-summary">{{ summary }}</pre></details>
+<form method="post" action="{{ url_for('diagnostics_export') }}" class="stack"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="preview_token" value="{{ preview_token }}"><div class="actions"><button class="button primary" name="confirm" value="1">确认导出到下载</button><a class="button secondary" href="{{ url_for('settings_center') }}">取消</a></div></form>
+</dialog>
+{% endif %}
+<p class="actions"><a href="{{ url_for('settings_center') }}">返回设置中心</a><a href="{{ tutorial_url('diagnostics.export') }}" target="_blank" rel="noopener">查看教程</a></p></div>
+{% endblock %}
