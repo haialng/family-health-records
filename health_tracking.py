@@ -2,6 +2,7 @@
 import calendar
 import re
 import unicodedata
+from collections import Counter
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 
@@ -32,6 +33,19 @@ UNSURE = re.compile(r"视情况|酌情|择期|必要时|不适时|如有|若有|
 INTERVAL = r"(?P<count>[0-9]{1,3}|[一二两三四五六七八九十]{1,3})\s*(?P<unit>个?月|周|星期|天|日|年)(?:\s*以?后)?"
 TIME_PATTERN = re.compile(r"(?<!\d)([01]?\d|2[0-3])\s*(?:[:：]\s*([0-5]\d)(?!\d)|[时点](?:\s*([0-5]?\d)分)?)")
 LAB_CODES = r"GLU|FPG|FBG|HBA1C|TG|TC|CHOL|LDL-C|HDL-C|ALT|AST|CREA|CRE|UA|WBC|RBC|HGB|PLT|EGFR"
+ABNORMAL_RESULT = (
+    rf"(?:(?P<value>{NUMBER})\s+)?(?P<ref>{REFERENCE})\s*(?P<unit>{COUNT_UNIT}|{KNOWN_UNIT})"
+    rf"\s*(?P<flag>[↑↓])"
+)
+ABNORMAL_FRAGMENT = re.compile(ABNORMAL_RESULT)
+REPORT_TEST_NAME = r"[\u3400-\u9fffA-Za-z\u0370-\u03ff][\u3400-\u9fffA-Za-z0-9\u0370-\u03ff() /+\-]{0,39}?"
+ABNORMAL_TABLE_ROW = re.compile(rf"(?P<name>{REPORT_TEST_NAME})\s+{ABNORMAL_RESULT}")
+ABNORMAL_SUMMARY = re.compile(
+    rf"^\s*(?:\d{{1,3}}[.、]\s*)?(?P<name>{REPORT_TEST_NAME})(?:结果|值)?\s*"
+    rf"(?P<flag>偏高|升高|增高|偏低|降低)\s*\(\s*(?P<value>{NUMBER})\s*"
+    rf"(?P<unit>{COUNT_UNIT}|{KNOWN_UNIT})\s*\)\s*\(\s*参考(?:范围|值)\s*[:：]?\s*"
+    rf"(?P<ref>{REFERENCE})\s*(?:(?P<ref_unit>{COUNT_UNIT}|{KNOWN_UNIT})\s*)?\)"
+)
 
 
 def display_measurements(text):
@@ -86,6 +100,49 @@ def extract_measurements(text):
 def measurement_name(name):
     """Keep the test name; ignore a known code printed as an extra table column."""
     return re.sub(rf"(?<=[\u3400-\u9fff])\s+(?:{LAB_CODES})$", "", name, flags=re.I)
+
+
+def describe_abnormal_findings(text, findings, *, flag_unmatched=False):
+    """Restore a test name only when the same report identifies its flagged result."""
+    if not findings:
+        return ""
+    source = unicodedata.normalize("NFKC", text).splitlines()
+    source_lines = Counter(line.strip() for line in source)
+    candidates = set()
+    for line in source:
+        row = ABNORMAL_TABLE_ROW.fullmatch(line.strip())
+        if row and row["value"]:
+            candidates.add((measurement_name(row["name"].strip()), row["value"], row["ref"], row["unit"], row["flag"]))
+        for clause in re.split(r"[。；;:]", line):
+            note = ABNORMAL_SUMMARY.match(clause)
+            if note and (not note["ref_unit"] or normalize_unit(note["unit"]) == normalize_unit(note["ref_unit"])):
+                flag = "↓" if note["flag"] in ("偏低", "降低") else "↑"
+                candidates.add((note["name"].strip(), note["value"], note["ref"], note["unit"], flag))
+
+    def reference_key(value):
+        return re.sub(r"\s+", "", value).replace("<=", "≤").replace(">=", "≥")
+
+    output = []
+    for line in findings.splitlines():
+        normalized = unicodedata.normalize("NFKC", line).strip()
+        fragment = ABNORMAL_FRAGMENT.fullmatch(normalized)
+        if fragment:
+            reference_only = not fragment["value"] and not re.fullmatch(NUMBER, fragment["ref"])
+            proven = bool(fragment["value"]) or reference_only and source_lines[normalized] == 1
+            matches = {(name, value, ref, unit, flag) for name, value, ref, unit, flag in candidates
+                       if proven and flag == fragment["flag"] and normalize_unit(unit) == normalize_unit(fragment["unit"])
+                       and reference_key(ref) == reference_key(fragment["ref"])
+                       and (fragment["value"] is None or value == fragment["value"])}
+            if len(matches) == 1:
+                name, value, ref, unit, flag = matches.pop()
+                line = f"{name} {value} {unit} {flag}（参考值 {ref} {unit}）"
+            elif flag_unmatched:
+                label = "项目和实测值待核对" if reference_only else "项目待核对"
+                line = f"{label}（原文：{line}）"
+        elif flag_unmatched and re.match(r"^\s*[<≤>≥+-]?\d", line) and re.search(r"[↑↓]", line):
+            line = f"项目待核对（原文：{line}）"
+        output.append(line)
+    return "\n".join(dict.fromkeys(output))
 
 
 def count_interval(value):

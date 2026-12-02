@@ -87,6 +87,7 @@ def _run_once_unlocked(path, handler):
                                   ))
                                 ORDER BY CASE
                                     WHEN kind='upload' THEN 0
+                                    WHEN kind='archive_review' THEN 3
                                     WHEN kind='ai' AND json_extract(payload,'$.bulk')=1 THEN 2
                                     ELSE 1 END, created_at,id LIMIT 1""",
                              (time.time(), time.time(), time.time())).fetchone()

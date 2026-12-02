@@ -4,8 +4,8 @@
 {% block content %}
 <section class="panel form-panel" data-upload-task="{{ url_for('upload_progress', job_id=task.id) }}">
   <h1>正在整理资料</h1>
-  <p class="task-description">照片已保存，可以离开此页。完成后会在相册里显示待核对资料。</p>
-  <p class="task-state" role="status" aria-live="polite" data-task-state>{{ task.error if task.state == 'failed' else '已加入处理队列' if task.state == 'queued' else '正在生成扫描预览与识别文字' }}</p>
+  <p class="task-description">原件已保存，可以离开此页。{% if auto_review or progress.phase == "review" %}AI 核对完成后，结果会自动归档。{% else %}可在相册查看处理结果。{% endif %}</p>
+  <p class="task-state" role="status" aria-live="polite" data-task-state>{{ task.error if task.state == 'failed' else 'AI 正在核对原件' if progress.phase == 'review' and task.state == 'running' else '已加入处理队列' if task.state == 'queued' else '正在生成扫描预览与识别文字' }}</p>
   <form method="post" data-task-retry{% if task.state != 'failed' %} hidden{% endif %}>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <button type="submit" class="button primary">重试整理</button>

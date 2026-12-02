@@ -33,8 +33,8 @@
       <noscript><p>当前浏览器关闭了 JavaScript，每次最多上传 4 张照片。需要添加多页时，请在相册一次选齐。</p></noscript>
     </div>
     <p class="recipient" data-member-summary hidden>这份资料将保存到 <strong data-current-member></strong> 的档案</p>
-    <label class="checkbox"><input type="checkbox" name="codex" value="1"{% if ai_enabled %} checked{% else %} disabled{% endif %}>用已设置的 AI 整理分组和字段</label>
-    <small>照片在 Mac 识别。AI 整理按设置使用所选客户端或接口；云端方式会发送过滤后的文字。本机模型在本机运行。关闭 AI 后仍可上传并人工核对。</small>
+    <label class="checkbox"><input type="checkbox" name="codex" value="1"{% if ai_enabled %} checked{% else %} disabled{% endif %}>用已设置的 AI 核对并自动归档</label>
+    <small>照片和 PDF 在 Mac 识别。勾选后，所选 AI 会核对并归档，可在相册查看进度和原件。云端方式会发送过滤后的文字。本机模型在本机运行。也可以直接上传，随后手动核对归档。</small>
     <div class="form-foot">
       <span class="privacy">{{ icon('shield') }} 照片在本机识别</span>
       <button type="submit" class="button primary" id="submit-photos">上传并识别 {{ icon('arrow') }}</button>

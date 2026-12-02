@@ -268,7 +268,7 @@ def policy_calendar(doc_id, fields, today):
     return "\r\n".join(folded)
 
 
-def register(app, *, account_required, database, parse_member, document_photos, now, confirmed_review_context):
+def register(app, *, account_required, database, parse_member, document_photos, now, confirmed_review_context, archive_check):
     """Register the independent family policy views using the app's existing gate."""
     def policy_document(doc_id):
         row = database().execute("""SELECT d.*, m.name AS member, a.name AS confirmer_name
@@ -326,11 +326,12 @@ def register(app, *, account_required, database, parse_member, document_photos, 
                                         (doc["member_id"], doc_id)):
                 if re.sub(r"\s", "", _loaded(candidate["fields_json"]).get("policy_number", "")) == re.sub(r"\s", "", fields["policy_number"]):
                     related.append(dict(candidate))
+        check = archive_check(db, doc_id)
         return {"doc": doc, "photos": photos, "fields": fields, "evidence": evidence, "related": related, "ai_status": ai_status,
                 "labels": FIELD_LABELS, "stored": stored, "can_calendar": bool(doc["confirmed_at"] and stored and
                     stored["next_due_confirmed"] and _iso_date(fields["next_due"])),
-                "editing": not doc["confirmed_at"] or request.args.get("edit") == "1", "error": "",
-                "confirmed_review": confirmed_review_context(db, doc, fields)}
+                "editing": request.args.get("edit") == "1" or (not doc["confirmed_at"] and not (check and check["automatic"])), "error": "",
+                "confirmed_review": confirmed_review_context(db, doc, fields), "archive_check": check}
 
     @app.get("/insurance", endpoint="insurance_home")
     @account_required

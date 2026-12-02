@@ -30,12 +30,12 @@
     <label>开始日期<input type="date" name="start" value="{{ filters.start }}"></label>
     <label>结束日期<input type="date" name="end" value="{{ filters.end }}"></label>
     <div class="care-filter-field">
-      <label for="care-filter-hospital">医院</label>
+      <label for="care-filter-hospital">医院或体检机构</label>
       <select id="care-filter-hospital" name="hospital">
-        <option value="">全部医院</option>
-        {% if filters.hospital and filters.hospital not in hospitals %}<option value="{{ filters.hospital }}" selected>{{ filters.hospital }}</option>{% endif %}
-        {% for hospital in hospitals %}
-        <option value="{{ hospital }}"{% if hospital == filters.hospital %} selected{% endif %}>{{ hospital }}</option>
+        <option value="">全部机构</option>
+        {% if filters.hospital and filters.hospital not in institutions %}<option value="{{ filters.hospital }}" selected>{{ filters.hospital }}</option>{% endif %}
+        {% for institution in institutions %}
+        <option value="{{ institution }}"{% if institution == filters.hospital %} selected{% endif %}>{{ institution }}</option>
         {% endfor %}
       </select>
     </div>
@@ -60,7 +60,7 @@
       {% elif filters.end %}
       <span>截至 <time datetime="{{ filters.end }}">{{ filters.end }}</time></span>
       {% endif %}
-      {% if filters.hospital %}<span>医院 {{ filters.hospital }}</span>{% endif %}
+      {% if filters.hospital %}<span>机构 {{ filters.hospital }}</span>{% endif %}
       {% if filters.diagnosis %}<span>诊断关键词 {{ filters.diagnosis }}</span>{% endif %}
     </p>
     {% endif %}
@@ -128,10 +128,9 @@
         <tr>
           <td class="care-record-date">{% if doc.doc_date %}<time datetime="{{ doc.doc_date }}">{{ doc.doc_date }}</time>{% else %}日期待补充{% endif %}</td>
           <td>
-            <span>{{ doc.hospital or '医院待补充' }}</span>
-            <span class="care-record-text muted">{{ doc.department or '科室待补充' }}</span>
+            {% for part in doc.origin %}<span{% if not loop.first %} class="care-record-text muted"{% endif %}>{{ part }}</span>{% endfor %}
             <a class="care-record-link" href="{{ url_for('detail', doc_id=doc.id) }}" data-care-source>{{ doc.title or types[doc.kind] }}</a>
-            {% if not (doc.doc_date and doc.hospital and doc.department and doc.diagnosis and doc.abnormal_findings and doc.treatment) %}<a class="text-link care-record-edit screen-only" href="{{ url_for('detail', doc_id=doc.id, edit=1) }}">补充记录</a>{% endif %}
+            {% if not (doc.doc_date and doc.origin_complete and doc.diagnosis and doc.abnormal_findings and doc.treatment) %}<a class="text-link care-record-edit screen-only" href="{{ url_for('detail', doc_id=doc.id, edit=1) }}">补充记录</a>{% endif %}
           </td>
           {% for value in [doc.diagnosis, doc.abnormal_findings, doc.treatment] %}
           <td><span class="care-record-text{% if not value %} muted{% endif %}">{{ value or '未记录' }}</span></td>

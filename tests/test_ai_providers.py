@@ -420,17 +420,18 @@ main()
                 response = helper.upload([fixtures.receipt("FICTIONAL-BILL")], use_ai=True)
                 self.assertEqual(response.status_code, 200)
                 self.assertTrue(helper.run_one())
-                # Each queued draft may fail; uploaded bytes and local amounts remain.
-                for _ in range(4):
-                    if not helper.run_one():
-                        break
+                # A failed automatic review leaves bytes and local amounts available for manual review.
+                for _ in range(3):
+                    helper.execute("UPDATE background_jobs SET available_at=0 WHERE kind='archive_review'")
+                    self.assertTrue(helper.run_one())
         self.assertTrue(self.capture.exists(), "The failing fake provider must actually have run")
         docs = helper.rows("SELECT id,gross,receipt_no,updated_at FROM documents")
         self.assertEqual(len(docs), 1)
         self.assertEqual(docs[0]["receipt_no"], "FICTIONAL-BILL")
         self.assertEqual(docs[0]["gross"], 10000)
         self.assertEqual(helper.rows("SELECT COUNT(*) AS n FROM photos")[0]["n"], 1)
-        self.assertEqual(helper.rows("SELECT COUNT(*) AS n FROM background_jobs WHERE state='failed'")[0]["n"], 0)
+        checks = helper.rows("SELECT state FROM background_jobs WHERE kind='archive_review'")
+        self.assertEqual(checks, [{"state": "failed"}])
         response = helper.client.post('/document/' + str(docs[0]['id']), data={
             'csrf': 'regression-csrf', 'version': docs[0]['updated_at'], 'member': '2',
             'kind': 'receipt', 'doc_date': '2026-11-18', 'hospital': '示例医院',

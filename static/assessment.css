@@ -25,11 +25,13 @@
 .measurement-list > li:last-child { padding-bottom: 0; }
 .measurement-list h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 7px; }
 .measurement-list h3 small { color: var(--muted); font-size: 13px; font-weight: 400; }
-.measurement-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 9px; }
-.measurement-values p { font-size: 13px; }
+.measurement-values { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: 6px 12px; margin-top: 8px; }
+.measurement-values p { font-size: 12px; }
 .measurement-values time { display: inline-block; font-variant-numeric: tabular-nums; }
 .measurement-values small { display: block; font-size: 12px; }
-.measurement-link { display: flex; align-items: center; min-height: 44px; width: fit-content; font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.measurement-readings { display: flex; flex-wrap: wrap; gap: 0 6px; }
+.measurement-link { display: flex; align-items: center; min-height: 44px; min-width: 44px; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.measurement-history > summary { min-height: 44px; font-size: 13px; }
 .measurement-candidates { margin-top: 16px; }
 .measurement-candidates li a { min-height: 44px; }
 .assessment-notice {

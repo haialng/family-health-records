@@ -21,8 +21,8 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont, TTFError
 from reportlab.pdfgen import canvas
 
-from assessment import care_documents
-from care_export import CARE_SUMMARY_COLUMNS
+from assessment import care_documents, summary_document
+from care_export import CARE_SUMMARY_COLUMNS, institution_lines
 
 
 _FONT = "FamilyCareCJK"
@@ -130,7 +130,7 @@ def _pdf_bytes(member_name, timeline):
             date += f"\n资料 #{row['id']}"
         values = (
             date,
-            (row.get("hospital") or "医院待补充") + "\n" + (row.get("department") or "科室待补充"),
+            institution_lines(row),
             row.get("diagnosis") or "未记录",
             row.get("abnormal_findings") or "未记录",
             row.get("treatment") or "未记录",
@@ -206,7 +206,10 @@ def export_care_summaries(db_path, output_dir):
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         members = db.execute("SELECT id, name FROM members ORDER BY id").fetchall()
-        prepared = [(dict(member), [dict(row) for row in care_documents(db, member["id"])]) for member in members]
+        prepared = [
+            (dict(member), [summary_document(row) for row in care_documents(db, member["id"], include_report_text=True)])
+            for member in members
+        ]
     names = [summary_filename(member["name"]) for member, _ in prepared]
     duplicates = {name.casefold() for name in names if sum(other.casefold() == name.casefold() for other in names) > 1}
     result = []

@@ -1,10 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}核对资料分组 · {{ app_brand.app_name }}{% endblock %}
+{% block title %}{{ '上传结果' if auto_review else '核对资料分组' }} · {{ app_brand.app_name }}{% endblock %}
 {% block page_styles %}<link rel="stylesheet" href="{{ url_for('static', filename='upload-review.css', v=ui_version) }}">{% endblock %}
 {% block content %}
 <header class="page-head">
   <div>
-    <h1>核对资料分组</h1>
+    <h1>{{ '上传结果' if auto_review else '核对资料分组' }}</h1>
     <p>{{ rows[0].member }} · {{ rows|length }} 份资料{% if visits %} · {{ visits|length }} 个就诊组{% endif %}</p>
   </div>
   <a class="button secondary" href="{{ url_for('archive', member=rows[0].member_id) }}">返回相册</a>
@@ -14,7 +14,7 @@
 <form method="post" class="stack">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="version" value="{{ version }}">
-{% else %}
+{% elif not auto_review %}
 <p class="muted batch-description">资料已开始归档，仍可打开每份原件核对。</p>
 {% endif %}
 <div class="batch-documents">
@@ -26,7 +26,7 @@
         <p class="muted">{{ ([row.hospital, row.doc_date]|select|join(' · ')) or ('待确认保单信息' if row.kind == 'policy' else '医院或日期待核对') }}</p>
         {% if row.visit_key %}<p class="batch-visit">就诊组 {{ visits.index(row.visit_key) + 1 }}</p>{% endif %}
       </div>
-      <a class="button secondary" href="{{ url_for('insurance_detail' if row.kind == 'policy' else 'detail', doc_id=row.id) }}">{{ '查看资料' if row.confirmed_at else '核对这份' }}</a>
+      <a class="button secondary" href="{{ url_for('insurance_detail' if row.kind == 'policy' else 'detail', doc_id=row.id) }}">{{ '查看资料' if row.confirmed_at or auto_review else '核对这份' }}</a>
     </div>
     {% if row.group_review and not row.confirmed_at %}<p class="alert notice">{{ row.group_review }}</p>{% endif %}
     {% if can_edit %}
@@ -64,7 +64,7 @@
       </ul>
     </details>
     {% else %}
-    <p class="batch-count">{{ pages[row.id]|length }} 页 · {{ '已归档' if row.confirmed_at else '待核对' }}</p>
+    <p class="batch-count">{{ pages[row.id]|length }} 页 · {{ '已归档' if row.confirmed_at else 'AI 核对中' if auto_review else '待核对' }}</p>
     {% endif %}
   </section>
   {% endfor %}

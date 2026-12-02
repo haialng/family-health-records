@@ -3,7 +3,8 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from health_tracking import display_measurements, extract_measurements, followup_excerpt, followup_suggestion, measurement_name, normalize_unit
+from health_tracking import describe_abnormal_findings, display_measurements, extract_measurements, followup_excerpt, followup_suggestion, measurement_name, normalize_unit
+from recognition import checkup_site, is_checkup_report
 
 
 CLINICAL_LABELS = {
@@ -23,6 +24,7 @@ CARE_CHANGE_FIELDS = ("exams", "findings", "abnormal_findings", "diagnosis", "tr
 CARE_CONTENT_FIELDS = (*CARE_CHANGE_FIELDS, "followup", "followup_date", "measurements")
 DEPARTMENT_LIMIT = 100
 CLINICAL_TEXT_LIMIT = 1500
+ABNORMAL_FINDINGS_LIMIT = 12000
 QUESTION_LIMIT = 300
 
 SCHEMA = """
@@ -57,9 +59,10 @@ def migrate_clinical_details(db):
         db.execute("ALTER TABLE clinical_details ADD COLUMN reminder_at TEXT NOT NULL DEFAULT ''")
 
 
-def care_documents(db, member_id):
+def care_documents(db, member_id, *, include_report_text=False):
     return db.execute(f"""
         SELECT d.id, d.title, d.kind, d.hospital, d.doc_date, d.updated_at,
+            {"d.ocr_text," if include_report_text else ""}
             {_DETAIL_COLUMNS}, COALESCE(c.followup_done, 0) AS followup_done,
             COALESCE(c.reminder_at, '') AS reminder_at, c.measurements IS NULL AS measurements_unreviewed
         FROM documents d
@@ -70,9 +73,28 @@ def care_documents(db, member_id):
     """, (member_id,)).fetchall()
 
 
+def summary_document(row):
+    doc = dict(row)
+    text = doc.pop("ocr_text")
+    screening = doc["kind"] == "checkup" and is_checkup_report(doc["title"], text)
+    report_site = checkup_site(text) if screening else ""
+    institution = doc["hospital"].strip() or report_site
+    if screening:
+        origin = (institution or "体检机构待补充",)
+    else:
+        origin = (institution or "医院待补充", doc["department"] or "科室待补充")
+    doc.update(institution=institution, institution_filter=report_site or institution, origin=origin,
+               origin_complete=bool(institution and (screening or doc["department"])),
+               abnormal_findings=describe_abnormal_findings(text, doc["abnormal_findings"], flag_unmatched=True))
+    return doc
+
+
 def assessment_context(db, member_id, today, *, filters=None):
-    timeline = care_documents(db, member_id)
-    hospitals = sorted({row["hospital"] for row in timeline if row["hospital"]}) if filters is not None else []
+    summary = filters is not None
+    timeline = care_documents(db, member_id, include_report_text=summary)
+    if summary:
+        timeline = [summary_document(row) for row in timeline]
+    institutions = sorted({row["institution_filter"] for row in timeline if row["institution_filter"]}) if summary else []
     pending = 0
     if filters and any(filters.values()):
         start, end = filters["start"], filters["end"]
@@ -81,7 +103,7 @@ def assessment_context(db, member_id, today, *, filters=None):
             row for row in timeline
             if (not start or row["doc_date"] >= start)
             and (not end or (row["doc_date"] and row["doc_date"] <= end))
-            and (not hospital or row["hospital"] == hospital)
+            and (not hospital or hospital in (row["institution"], row["institution_filter"]))
             and (not diagnosis or diagnosis in row["diagnosis"].casefold())
         ]
     else:
@@ -92,7 +114,7 @@ def assessment_context(db, member_id, today, *, filters=None):
     dated = [row for row in timeline if row["doc_date"]]
     return {
         "timeline": timeline,
-        "hospitals": hospitals,
+        "institutions": institutions,
         "pending": pending,
         "needs_details": needs_details,
         "today": today,
@@ -111,16 +133,17 @@ def comparison_groups(source_docs):
         for name, value, unit in display_measurements(doc["measurements"]):
             key = (measurement_name(name), normalize_unit(unit))
             groups[key][doc["doc_date"]].setdefault(Decimal(value), {"value": value, "doc_id": doc["id"]})
-    return [
-        {"name": name, "unit": unit,
-         "dates": [(day, list(readings.values())) for day, readings in list(days.items())[:2]]}
-        for (name, unit), days in sorted(groups.items(), key=lambda group: (len(group[1]) < 2, group[0]))
-    ]
+    comparisons = []
+    for (name, unit), days in sorted(groups.items(), key=lambda group: (len(group[1]) < 2, group[0])):
+        dates = [(day, list(readings.values())) for day, readings in sorted(days.items(), reverse=True)]
+        comparisons.append({"name": name, "unit": unit, "dates": dates[:6], "older_dates": dates[6:]})
+    return comparisons
 
 
-def assessment_overview(db, member_id, context):
+def assessment_overview(db, member_id, context, *, current_time=None):
     timeline = context["timeline"]
     today = context["today"]
+    current_minute = current_time.strftime("%Y-%m-%dT%H:%M") if current_time else ""
     source_docs = sorted(timeline, key=lambda row: (row["doc_date"], row["id"]), reverse=True)
     changes = [row for row in source_docs if any(row[field] for field in CARE_CHANGE_FIELDS)]
     ocr_by_doc = dict(db.execute("""SELECT id, ocr_text FROM documents
@@ -137,11 +160,18 @@ def assessment_overview(db, member_id, context):
         if not (row["followup"] or row["followup_date"] or suggestion or excerpt):
             continue
         due_date = row["followup_date"] or (suggestion["date"] if suggestion else "")
-        suggested_time = suggestion["time"] if suggestion and suggestion["date"] == due_date else ""
+        suggested_time = (suggestion["time"] if suggestion and suggestion["date"] == due_date else "") or "09:00"
+        reminder_at = row["reminder_at"]
+        reminder_day = reminder_at[:10] or due_date
+        past_reminder = reminder_at and current_minute and reminder_at <= current_minute
+        overdue = bool(not row["followup_done"] and reminder_day and (reminder_day < today or past_reminder))
         followups.append(dict(row, suggestion=suggestion, excerpt=excerpt, due_date=due_date,
-                              reminder_time=suggested_time or "09:00",
-                              overdue=bool(due_date and due_date < today and not row["followup_done"])))
-    followups.sort(key=lambda row: (row["followup_done"], not row["due_date"], row["due_date"]))
+                              reminder_time=suggested_time, reminder_day=reminder_day, overdue=overdue))
+    followups.sort(key=lambda row: (row["followup_done"], not row["reminder_day"], row["reminder_day"],
+                                   row["reminder_at"][11:] or row["reminder_time"]))
+    upcoming = [row for row in followups if row["reminder_day"] and not (row["followup_done"] or row["overdue"])][:2]
+    upcoming_ids = {row["id"] for row in upcoming}
+    other_followups = [row for row in followups if row["id"] not in upcoming_ids]
     questions = db.execute("""
         SELECT id, body, source_document_id AS source_id FROM assessment_questions
         WHERE member_id = ? ORDER BY id DESC
@@ -175,7 +205,7 @@ def assessment_overview(db, member_id, context):
         if any(not row["doc_date"] for row in timeline):
             missing.append("部分资料的就诊或报告日期")
     return {
-        "changes": changes[:5], "followups": followups, "questions": questions,
+        "changes": changes[:5], "followups": upcoming, "other_followups": other_followups, "questions": questions,
         "suggested_questions": suggested_questions, "source_docs": source_docs,
         "missing": missing, "clinical_count": len(timeline),
         "comparisons": comparison_groups(source_docs), "measurement_candidates": measurement_candidates,

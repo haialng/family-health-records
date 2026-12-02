@@ -103,7 +103,7 @@ def test_setting_save_load_reset_keeps_model_and_note_out_of_database(tmp_path):
         assert config['supplement'] == '金额以发票为准'
         assert config['model'] == 'fictional-kept'
     page = client.get('/settings').get_data(as_text=True)
-    for text in ('整理指令','0.4.1','保存补充说明','恢复默认','maxlength="300"'):
+    for text in ('整理指令','0.5.0','保存补充说明','恢复默认','maxlength="300"'):
         assert text in page
     assert '/tutorials/05-ai#organizing-instructions' in page
     post('/settings', action='note_reset', provider='deepseek', model='DO-NOT-SAVE')

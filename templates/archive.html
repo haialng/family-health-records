@@ -25,10 +25,16 @@
     <a href="{{ url_for('archive', member=selection.member, kind=key, state=selection.state, q=selection.q) }}"{% if selection.kind == key %} aria-current="true"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
-  {% if uploads %}
+  {% if review_progress %}
+  <p class="muted" role="status">AI 已核 {{ review_progress.reviewed }} / {{ review_progress.total }} 份{% if review_progress.failed %} · {{ review_progress.failed }} 份等待重试{% endif %}</p>
+  {% endif %}
+  {% if uploads or review_uploads %}
   <div class="upload-task-list">
     {% for task in uploads %}
     <a class="text-link" href="{{ url_for('upload_progress', job_id=task.id) }}">{{ '有一份资料需重试整理' if task.state == 'failed' else '有一份资料正在后台整理' }} {{ icon('right') }}</a>
+    {% endfor %}
+    {% for task in review_uploads %}
+    <a class="text-link" href="{{ url_for('upload_progress', job_id=task.id) }}">{{ '查看 AI 核对重试' if task.failed else '查看 AI 核对进度' }} {{ icon('right') }}</a>
     {% endfor %}
   </div>
   {% endif %}
@@ -45,7 +51,7 @@
           {% if doc.cover_photo_id %}
           <img src="{{ url_for('photo', photo_id=doc.cover_photo_id, thumbnail=1) }}" alt="{{ doc.title or types[doc.kind] }}原件预览" loading="{{ 'eager' if loop.first else 'lazy' }}" decoding="async">
           {% else %}<span class="album-no-image">{{ icon('file') }}原件待补充</span>{% endif %}
-          {% if not doc.confirmed_at %}<span class="album-pending">待核对</span>{% endif %}
+          {% if not doc.confirmed_at %}<span class="album-pending">{{ 'AI 核对中' if doc.id in auto_pending else '待核对' }}</span>{% endif %}
           {% if doc.photo_count > 1 %}<span class="album-pages">{{ doc.photo_count }} 张</span>{% endif %}
         </div>
         <strong class="album-document-title">{{ doc.title or types[doc.kind] }}</strong>

@@ -45,7 +45,7 @@ CodeBuddy 使用 `dontAsk` 权限模式及空 `--tools`，只加载显式空 MCP
 
 ## 整理预设与补充说明
 
-提示词集中在 `ai_providers/prompts/__init__.py`，当前 `VERSION` 为 `0.4.1`。`get_prompt(task)` 返回基础规则及虚构示例，`catalog()` 为设置页提供只读全文和版本；`privacy.INSTRUCTIONS` 保留旧调用者的兼容入口。
+提示词集中在 `ai_providers/prompts/__init__.py`，当前 `VERSION` 为 `0.5.0`。`get_prompt(task)` 返回基础规则及虚构示例，`catalog()` 为设置页提供只读全文和版本；`privacy.INSTRUCTIONS` 保留旧调用者的兼容入口。
 
 | 任务名 | 资料 | 调用位置 |
 | --- | --- | --- |
@@ -53,13 +53,15 @@ CodeBuddy 使用 `dontAsk` 权限模式及空 `--tools`，只加载显式空 MCP
 | `prescription` | 处方 | 同上，按 `kind` 选择 |
 | `receipt` | 缴费单 | 同上，按 `kind` 选择 |
 | `insurance` | 保单 | `insurance.ai_policy_draft` |
-| `grouping` | 批量原件分页和就诊分组 | `batch_grouping` |
+| `grouping` | 批量原件分页、日期拆分和就诊分组 | `batch_grouping` |
+| `archive_review` | 自动核对归档的来源、逐项异常结果及无法核实的片段 | `archive_review_ai.review_documents` |
+| `archive_review_focused` | 重试时补充具体阅读依据 | 同上，处理重试任务时使用 |
 
 基础规则要求把原文当作数据、逐字复制、不推断，保留问号、单位和异常标记；缴费单区分费用总额、医保支付与个人支付，保单保留页码及原文引文。体检报告的 `hospital` 可填写原文出具机构，后处理仍核对名称是否来自原件。
 
 补充说明由 `ai_providers/prompt_settings.py` 管理，最多 300 字，保存在所属数据目录的 `ai-prompt-settings.json`，文件权限为仅当前用户读写。它不写入数据库、应用日志或数据库备份。云端整理启用后，有效补充说明会发给所选提供方，用户应避免在其中填入不需要发送的个人资料或密钥。
 
-调用时先保留任务规则，再明确写入安全规则，最后把补充说明作为低优先级 JSON 字符串追加，并注明「与上述规则冲突时以上述规则为准」。它不能用来补填原文没有的信息。包含“忽略”“覆盖”等已识别的越权要求时，整段说明在发送前停用。此检查与提示词共同减少指令干扰，最终仍由原文校验和人工确认把关。恢复默认清空本机补充说明，保留提供方、模型和其他 AI 设置。
+调用时先保留任务规则，再明确写入安全规则，最后把补充说明作为低优先级 JSON 字符串追加，并注明「与上述规则冲突时以上述规则为准」。它不能用来补填原文没有的信息。包含“忽略”“覆盖”等已识别的越权要求时，整段说明在发送前停用。此检查与提示词共同减少指令干扰，自动归档前会执行逐项原文校验，原件无法核实的内容在详情中标注。关闭 AI 时可使用人工确认流程。恢复默认清空本机补充说明，保留提供方、模型和其他 AI 设置。
 
 设置页的建议来自 `ai_providers/recommendations.py`，不会改写用户已保存的模型。Codex 建议 `gpt-6.1-sol`、`high`；Claude Code 使用可用的 `sonnet`；本机模型与旧 DeepSeek Chat 使用 `temperature=0`；Kimi 和自定义接口不强制 temperature，均请求 JSON 模式。其余模型与客户端参数以设置页、账号可用性和官方说明为准，建议不等于本机已实测通过。
 
@@ -77,7 +79,7 @@ API 请求的系统消息附带完整 JSON Schema，任务提示词包含虚构�
 
 评测集放在 `tests/fixtures/ai_prompts/`，包含病历、检查报告、处方、缴费单、保单、体检和批量分组，带标准答案及原文注入样本。`scripts/evaluate_prompts.py` 通过生产适配器逐份运行，再分别统计原始字段和现有后处理接受的字段，报告命中、漏填、错填、精确率、召回率及得分。
 
-前后对比使用同一批虚构输入、同一提供方与模型参数。改前提示词须先保存到本地 JSON，键为上述五个任务名。示例命令只应指向虚构评测集和本地执行证据：
+前后对比使用同一批虚构输入、同一提供方与模型参数。改前提示词须先保存到本地 JSON，键为相关任务名。示例命令只应指向虚构评测集和本地执行证据：
 
 ```sh
 .venv/bin/python scripts/evaluate_prompts.py --provider codex --model gpt-6.1-sol --phase before --before /本地执行记录/before-prompts.json --output /本地执行记录/before

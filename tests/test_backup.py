@@ -216,6 +216,22 @@ class BackupTests(unittest.TestCase):
         with closing(sqlite3.connect(target / "family.sqlite3")) as db:
             self.assertEqual(db.execute("SELECT assignment_pending FROM documents").fetchone()[0], 0)
 
+    def test_restore_older_archive_initializes_review_schema_for_running_app(self):
+        with closing(sqlite3.connect(self.source / "family.sqlite3")) as db, db:
+            db.execute("DROP TABLE archive_ai_checks")
+        path, _ = self.create()
+        self.assertTrue(backup.verify_backup(path, KEY, self.source, validate_schema=True)["verified"])
+        target = self.root / "older-restored"
+        web = app.create_app(target, run_background=False)
+        backup.restore_backup(path, KEY, target, current_password=KEY)
+        with closing(app.open_db(web.config["DB_PATH"])) as db:
+            version = db.execute("SELECT auth_version FROM accounts WHERE id=1").fetchone()[0]
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM archive_ai_checks").fetchone()[0], 0)
+        client = web.test_client()
+        with client.session_transaction() as session:
+            session.update(uid=1, version=version, csrf="fixture")
+        self.assertEqual(client.get("/archive").status_code, 200)
+
     def test_restore_resets_previous_database_sync_state(self):
         path, _ = self.create()
         target = self.root / "target"
